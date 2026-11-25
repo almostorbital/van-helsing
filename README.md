@@ -1,4 +1,4 @@
-# Van Helsing: Blurry Evidence
+# Van Helsing
 
 A first-person browser game about a team of cryptid hunters in a rusty old van, trying to get one photo of a monster that isn't blurry. Funny, a bit creepy, not horror.
 
@@ -6,7 +6,7 @@ You start in the little town of Pine Hollow. Take the van out into the foggy woo
 
 ## Play
 
-Open `van.html` in a browser (it loads Three.js from a CDN, so you need to be online). The older Night 1 prototype is `index.html`.
+**[Play it here](https://almostorbital.github.io/van-helsing/)**, or open `van.html` in a browser (it loads Three.js from a CDN, so you need to be online). The older Night 1 prototype is `night1.html`.
 
 Multiplayer only works when the game is opened as a shared artifact on claude.ai. Opened anywhere else it runs single player.
 
