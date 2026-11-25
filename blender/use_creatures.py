@@ -2,7 +2,9 @@
 #   "C:\Program Files\Blender Foundation\Blender 4.4\blender.exe" --background --python blender/use_creatures.py
 # Every collection becomes one model. Objects keep their parent/child joints, so legs, wings and jaws can still move.
 # "anchor.*" empties are exported as named spots (signs, lights).
-import bpy, os, json
+import bpy, os, json, re
+# Blender renames a second "head" to "head.001"; inside one model the names are unique, so drop that suffix
+base = lambda n: re.sub(r'\.\d{3}$', '', n)
 SRC = os.path.join(os.path.expanduser('~'), 'Downloads', 'creatures.blend')
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'models', 'creatures.js')
 bpy.ops.wm.open_mainfile(filepath=SRC)
@@ -45,7 +47,7 @@ for coll in bpy.data.collections:
     objs = [o for o in coll.objects if o.type == 'MESH']
     for o in objs:
         loc = o.location if o.parent else o.location - type(o.location)((ox, oy, 0))
-        nodes.append({'name': o.name, 'parent': o.parent.name if o.parent else None, 'pos': [round(c, 3) for c in G(loc)], 'parts': mesh_parts(o)})
+        nodes.append({'name': base(o.name), 'parent': base(o.parent.name) if o.parent else None, 'pos': [round(c, 3) for c in G(loc)], 'parts': mesh_parts(o)})
     for o in coll.objects:
         if o.type == 'EMPTY' and o.name.startswith('anchor.'):
             p = o.location - type(o.location)((ox, oy, 0))

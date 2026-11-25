@@ -8,7 +8,11 @@ You start in the little town of Pine Hollow. Take the van out into the foggy woo
 
 **[Play it here](https://almostorbital.github.io/van-helsing/)**, or open `van.html` in a browser (it loads Three.js from a CDN, so you need to be online). The older Night 1 prototype is `night1.html`.
 
-Multiplayer only works when the game is opened as a shared artifact on claude.ai. Opened anywhere else it runs single player.
+### Play with friends
+
+On the title screen, one player types a name and clicks **Host a game**. They get a room code like `GARY42`. Friends type that code and click **Join**, then everyone walks to the van. The host's game runs the monsters; whoever sits in the driver seat drives for everyone.
+
+Browsers connect to each other directly (WebRTC through the free [PeerJS](https://peerjs.com) service). Some strict school or office networks block that. If the host closes their tab, the game ends for everyone.
 
 ## Controls
 

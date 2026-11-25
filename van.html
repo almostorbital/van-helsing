@@ -117,6 +117,17 @@ html,body{height:100%;margin:0;background:var(--night);color:var(--text);overflo
 #lensView .info{position:absolute;bottom:calc(7% + 12px);left:calc(9% + 16px);font-size:20px;color:var(--text)}
 #lensView .zoom{position:absolute;bottom:calc(7% + 12px);right:calc(9% + 16px);font-size:22px;color:var(--amber)}
 #lensView .bat{position:absolute;top:calc(7% + 12px);right:calc(9% + 16px);font-size:20px;color:var(--text)}
+.mp{background:var(--panel);border:1px solid var(--line);padding:14px 18px;display:grid;gap:10px;font-family:var(--f-hud)}
+.mp .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.mp input{font-family:var(--f-hud);font-size:22px;padding:5px 10px;background:#070b14;color:var(--text);border:1px solid var(--line);min-width:0;flex:1 1 140px;text-transform:none}
+.mp input#mpCode{text-transform:uppercase;letter-spacing:.12em}
+.mp input:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+.btn2{font-family:var(--f-hud);font-size:22px;padding:5px 14px;background:transparent;color:var(--amber);border:1px solid var(--amber);cursor:pointer}
+.btn2:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.btn2:disabled{opacity:.5;cursor:default}
+.mp .msg{margin:0;font-size:20px;color:var(--teal);min-height:1.2em}
+.mp .msg.bad{color:#ff8a7a}
+.mp .code{font-size:34px;color:var(--amber);letter-spacing:.14em}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 
@@ -146,6 +157,12 @@ html,body{height:100%;margin:0;background:var(--night);color:var(--text);overflo
     <div class="kicker">Pine Hollow · population 12 (11?)</div>
     <h1 class="logo">Van <span>Helsing</span></h1>
     <button class="btn" id="startBtn">Walk to the van</button>
+    <div class="mp" id="mpBox" hidden>
+      <div class="kicker">Play with friends</div>
+      <div class="row"><input id="mpName" maxlength="16" placeholder="Your name" aria-label="Your name"></div>
+      <div class="row"><button class="btn2" id="mpHost">Host a game</button><span>or</span><input id="mpCode" maxlength="10" placeholder="ROOM CODE" aria-label="Room code"><button class="btn2" id="mpJoin">Join</button></div>
+      <p class="msg" id="mpMsg" role="status"></p>
+    </div>
     <dl class="keys">
       <dt class="h">ON FOOT</dt>
       <dt>WASD · Mouse</dt><dd>walk and look · Shift to run</dd>
@@ -1951,9 +1968,71 @@ function updWarmth(dt) {
 }
 
 /* ---------------- multiplayer: everyone who has this page open ---------------- */
+// Outside claude.ai: room codes. One player hosts, friends join with the code. Browsers talk to each other directly
+// (WebRTC, through the free PeerJS service); the host relays everyone's state to everyone, ten times a second.
+function loadPeerJS() {
+  if (window.Peer) return Promise.resolve();
+  return new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+}
+function makePeerRoom(code, hosting, onFail) {
+  const listeners = [], connL = [], others = new Map(), conns = new Map();
+  let myLabel = hosting ? '0host' : null, mine = {}, connected = false, peer = null, hostConn = null, relayT = null, sendT = 0;
+  const entry = (label, pres, me) => Object.freeze({ peer: label, by: null, isMe: !!me, sameTab: !!me, kind: 'viewer', guest: false, presence: pres, updatedAt: Date.now() });
+  let cur = Object.freeze([]);
+  const fire = () => {
+    const arr = []; if (myLabel) arr.push(entry(myLabel, Object.freeze(Object.assign({}, mine)), true));
+    for (const [l, o] of others) arr.push(entry(l, o, false));
+    cur = Object.freeze(arr); listeners.forEach(f => { try { f({ peers: cur, joined: [], left: [], updated: [] }); } catch (e) {} });
+  };
+  const setConn = c => { connected = c; connL.forEach(f => { try { f(c); } catch (e) {} }); };
+  const clean = o => (o && typeof o === 'object' && !Array.isArray(o)) ? Object.freeze(o) : Object.freeze({});
+  const id = 'vanhelsing-' + code.toLowerCase();
+  if (hosting) {
+    peer = new Peer(id);
+    peer.on('open', () => { setConn(true); fire(); });
+    peer.on('connection', c => {
+      const label = '1' + String(c.peer).slice(0, 24);
+      c.on('data', d => { if (d && d.t === 'p') { others.set(label, clean(d.p)); conns.set(label, c); fire(); } });
+      c.on('close', () => { others.delete(label); conns.delete(label); fire(); });
+      c.on('error', () => {});
+    });
+    relayT = setInterval(() => {
+      const all = { [myLabel]: mine }; for (const [l, o] of others) all[l] = o;
+      for (const [l, c] of conns) if (c.open) { try { c.send({ t: 's', all, you: l }); } catch (e) {} }
+    }, 100);
+    peer.on('error', e => onFail(e.type === 'unavailable-id' ? 'That room code is taken. Click Host again.' : 'Could not host (' + e.type + ').'));
+  } else {
+    peer = new Peer();
+    peer.on('open', () => {
+      hostConn = peer.connect(id, { serialization: 'json', reliable: true });
+      hostConn.on('open', () => setConn(true));
+      hostConn.on('data', d => {
+        if (!d || d.t !== 's' || !d.all || typeof d.all !== 'object') return;
+        myLabel = typeof d.you === 'string' ? d.you : myLabel; others.clear();
+        for (const l in d.all) if (l !== myLabel) others.set(l, clean(d.all[l]));
+        fire();
+      });
+      hostConn.on('close', () => { setConn(false); others.clear(); fire(); onFail('The host left the game.'); });
+    });
+    peer.on('error', e => onFail(e.type === 'peer-unavailable' ? 'No game with that code. Check it and try again.' : 'Could not join (' + e.type + ').'));
+  }
+  return {
+    code, hosting,
+    presence(patch) {
+      Object.assign(mine, patch); for (const k in mine) if (mine[k] === null) delete mine[k];
+      if (!hosting && hostConn && hostConn.open) { const now = performance.now(); if (now - sendT > 90) { sendT = now; try { hostConn.send({ t: 'p', p: mine }); } catch (e) {} } }
+      return Promise.resolve();
+    },
+    onPeers(f) { listeners.push(f); setTimeout(() => f({ peers: cur, joined: [], left: [], updated: [] }), 0); return () => {}; },
+    peers: () => cur,
+    onConnection(f) { connL.push(f); setTimeout(() => f(connected), 0); return () => {}; },
+    connected: () => connected,
+    leave() { clearInterval(relayT); try { peer.destroy(); } catch (e) {} },
+  };
+}
 const NET = { status: 'checking', room: null, user: null, color: '#f2c14e', peers: [], av: new Map(), names: {}, sendT: 0, scN: 0, scK: '', rqN: 0, rqA: '', lastSc: {}, lastRq: {}, mo: null, vanState: null, vanAt: 0, nameT: 0 };
 (async () => {
-  const C = window.claude; if (!C || !C.use) { NET.status = 'nowhere'; return; }
+  const C = window.claude; if (!C || !C.use) { NET.status = 'nowhere'; setupCodes(); return; }
   try { NET.user = await C.use('user'); } catch (e) {}
   try { NET.room = await C.use('room'); } catch (e) {}
   if (!NET.room) { NET.status = 'blocked'; return; }
@@ -1963,6 +2042,42 @@ const NET = { status: 'checking', room: null, user: null, color: '#f2c14e', peer
   NET.room.presence({ who: { c: NET.color, t: Date.now() } }).catch(() => {});
   NET.room.onPeers(ch => { NET.peers = ch.peers; }, () => { NET.peers = []; NET.status = 'offline'; });
 })();
+function joinRoom(room) {
+  if (NET.room && NET.room.leave) NET.room.leave();
+  NET.room = room; NET.status = 'connecting'; NET.peers = [];
+  room.onConnection(c => { NET.status = c ? 'online' : 'connecting'; });
+  room.presence({ who: { c: NET.color, t: Date.now() }, nm: NET.nick }).catch(() => {});
+  room.onPeers(ch => { NET.peers = ch.peers; });
+}
+function setupCodes() {
+  const box = $('#mpBox'); box.hidden = false;
+  NET.color = ['#e0815a', '#6ac0e8', '#9fd36a', '#d78ae0', '#f2c14e', '#7fd1c7'][Math.floor(Math.random()*6)];
+  let saved = ''; try { saved = localStorage.getItem('vh-name') || ''; } catch (e) {}
+  $('#mpName').value = saved || 'Hunter ' + Math.floor(Math.random()*90 + 10);
+  const msg = (t, bad) => { const m = $('#mpMsg'); m.textContent = t; m.classList.toggle('bad', !!bad); };
+  const nick = () => { const n = $('#mpName').value.trim().slice(0, 16) || 'Hunter'; try { localStorage.setItem('vh-name', n); } catch (e) {} NET.nick = n; return n; };
+  const fail = t => { msg(t, true); $('#mpHost').disabled = $('#mpJoin').disabled = false; NET.status = 'nowhere'; };
+  $('#mpHost').addEventListener('click', async () => {
+    nick(); $('#mpHost').disabled = $('#mpJoin').disabled = true; msg('Setting up a room...');
+    try { await loadPeerJS(); } catch (e) { return fail('Could not load the multiplayer library. Check your internet.'); }
+    const words = ['GARY', 'MOTH', 'LAKE', 'FOG', 'VAN', 'SOCK', 'PEEP', 'MOSS'];
+    const code = words[Math.floor(Math.random()*words.length)] + Math.floor(Math.random()*90 + 10);
+    const room = makePeerRoom(code, true, fail); joinRoom(room);
+    room.onConnection(c => { if (c) { msg(''); const m = $('#mpMsg'); m.textContent = ''; const big = document.createElement('div'); big.className = 'code'; big.textContent = code; const t = document.createElement('div'); t.textContent = 'Your room code. Tell your friends, then walk to the van.'; m.append(big, t); } });
+  });
+  const doJoin = async () => {
+    const code = $('#mpCode').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!code) { msg('Type the room code your friend gave you.', true); return; }
+    nick(); $('#mpHost').disabled = $('#mpJoin').disabled = true; msg('Joining ' + code + '...');
+    try { await loadPeerJS(); } catch (e) { return fail('Could not load the multiplayer library. Check your internet.'); }
+    const room = makePeerRoom(code, false, fail); joinRoom(room);
+    room.onConnection(c => { if (c) msg('Joined ' + code + '! Walk to the van.'); });
+  };
+  $('#mpJoin').addEventListener('click', doJoin);
+  $('#mpCode').addEventListener('keydown', e => { if (e.key === 'Enter') doJoin(); e.stopPropagation(); });
+  $('#mpName').addEventListener('keydown', e => e.stopPropagation());
+}
+const nameOf = o => NET.names[o.by] || (o.pr && typeof o.pr.nm === 'string' ? o.pr.nm.slice(0, 16) : '') || 'Friend';
 const myPeer = () => { const m = NET.peers.find(p => p.sameTab); return m ? m.peer : null; };
 function others() {
   const out = [];
@@ -1975,7 +2090,7 @@ function amHost() {
   for (const o of others()) if (host === null || o.peer < host) host = o.peer;
   return host === me || host === null;
 }
-function someoneDriving() { const d = others().find(o => o.pr.p && o.pr.p.m === 'drive'); return d ? (NET.names[d.by] || 'a friend') : null; }
+function someoneDriving() { const d = others().find(o => o.pr.p && o.pr.p.m === 'drive'); return d ? nameOf(d) : null; }
 function keeperPeer() {
   if (P.mode === 'drive') return myPeer();
   const d = others().find(o => o.pr.p && o.pr.p.m === 'drive'); if (d) return d.peer;
@@ -2008,7 +2123,7 @@ function sendPresence(now) {
   NET.sendT = performance.now();
   const l = toLocal(P.x, P.z);
   const inV = (P.mode === 'foot' && insideVan(l)) || P.mode === 'drive' || P.mode === 'ride' || P.mode === 'sit' || (P.mode === 'scope' && !P.roof);
-  const pr = { on: 1,
+  const pr = { on: 1, nm: NET.nick || undefined,
     p: { m: P.mode, x: r2(P.x), z: r2(P.z), y: r2(P.y), yaw: r2(inV ? P.yaw - van.heading : P.yaw), pi: r2(P.pitch), iv: inV ? 1 : 0, lx: r2(l.x), lz: r2(l.z), fl: torch.intensity > 0 ? 1 : 0, w: Math.round(P.warm) },
     sc: { n: NET.scN, k: NET.scK }, rq: { n: NET.rqN, a: NET.rqA },
     best: BEST, v: null, mo: null, tc: TRAILCAMS.map(c => [r2(c.x), r2(c.y), r2(c.z), r2(c.yaw)]) };
@@ -2040,11 +2155,11 @@ function netStatusLine(dt, os) {
   NET.stT = (NET.stT || 0) - dt; if (dt && NET.stT > 0) return; NET.stT = 0.5;
   const msg = {
     checking: 'Multiplayer: checking...',
-    nowhere: 'Multiplayer: off (open the game on claude.ai, not as a saved file)',
+    nowhere: 'Multiplayer: off · host or join a room code on the title screen',
     blocked: 'Multiplayer: not available for this account here (signed out, or opened from a public link)',
     connecting: 'Multiplayer: connecting...',
     offline: 'Multiplayer: lost connection (reload to retry)',
-    online: os.length ? 'Multiplayer: online · ' + (os.length + 1) + ' players' : 'Multiplayer: online · just you. Share this page (Share button) so friends can join',
+    online: (NET.room && NET.room.code ? 'Room ' + NET.room.code + ' · ' : 'Multiplayer: online · ') + (os.length ? (os.length + 1) + ' players' : (NET.room && NET.room.code ? 'waiting for friends' : 'just you. Share this page (Share button) so friends can join')),
   }[NET.status] || '';
   let el = $('#netStatus');
   if (!el) {
@@ -2078,7 +2193,7 @@ function updNet(dt) {
     if (sc && sc.n > NET.lastSc[o.peer]) { NET.lastSc[o.peer] = sc.n; if (amHost()) scareMonster(sc.k); }
     // their avatar
     let a = NET.av.get(o.peer);
-    if (!a) { a = makeAvatar(o.color); NET.av.set(o.peer, a); toast((NET.names[o.by] || 'A friend') + ' joined the hunt.'); }
+    if (!a) { a = makeAvatar(o.color); NET.av.set(o.peer, a); toast(nameOf(o) + ' joined the hunt.'); }
     const pp = o.pr.p; if (!pp) continue;
     let x = pp.x, z = pp.z, y = pp.y, yaw = pp.yaw;
     if (pp.m === 'drive') { const w = toWorld(-0.7, SEAT_Z); x = w.x; z = w.z; y = FLOOR_Y; yaw = van.heading; }
@@ -2090,11 +2205,11 @@ function updNet(dt) {
     let dy = yaw - a.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); a.yaw += dy*k;
     const moved = Math.hypot(x - a.wx, z - a.wz);
     a.walk += Math.min(moved*6, 0.4); const sw = Math.sin(a.walk*2)*Math.min(1, moved*12);
-    if (a.nodes['leg.L']) { a.nodes['leg.L'].rotation.x = sw*0.6; a.nodes['leg.R'].rotation.x = -sw*0.6; a.nodes['arm.L'].rotation.x = -sw*0.5; a.nodes['arm.R'].rotation.x = sw*0.5; }
+    if (a.nodes['leg.L'] && a.nodes['leg.R'] && a.nodes['arm.L'] && a.nodes['arm.R']) { a.nodes['leg.L'].rotation.x = sw*0.6; a.nodes['leg.R'].rotation.x = -sw*0.6; a.nodes['arm.L'].rotation.x = -sw*0.5; a.nodes['arm.R'].rotation.x = sw*0.5; }
     if (a.nodes.head) a.nodes.head.rotation.x = -(pp.pi || 0)*0.6;
     a.g.position.set(a.wx, a.wy - (pp.m === 'drive' || pp.m === 'ride' || pp.m === 'sit' ? 0.35 : 0), a.wz); a.g.rotation.y = a.yaw;
     a.beam.visible = !!pp.fl; a.beam.rotation.x = Math.PI/2 + (pp.pi || 0);
-    setLabel(a, NET.names[o.by] || 'Friend', o.color);
+    setLabel(a, nameOf(o), o.color);
     const tcs = Array.isArray(o.pr.tc) ? o.pr.tc.slice(0, 4) : [];
     a.cams = a.cams || [];
     while (a.cams.length > tcs.length) scene.remove(a.cams.pop());
@@ -2111,7 +2226,7 @@ function updNet(dt) {
     netStatusLine(0, os); if (!os.length) return;
     const row = (name, color, txt) => { const d = document.createElement('div'); d.className = 'pl'; const s = document.createElement('span'); s.textContent = name + ' · ' + txt; const dot = document.createElement('i'); dot.className = 'dot'; dot.style.background = color; d.append(s, dot); el.append(d); };
     row('You', NET.color, P.mode === 'drive' ? 'driving' : P.mode === 'ride' ? 'riding shotgun' : insideVan(toLocal(P.x, P.z)) ? 'in the van' : P.roof ? 'on the roof' : 'outside');
-    for (const o of os) row(NET.names[o.by] || 'Friend', o.color, where(o.pr.p) + (o.pr.p && o.pr.p.w < 25 ? ' · freezing' : ''));
+    for (const o of os) row(nameOf(o), o.color, where(o.pr.p) + (o.pr.p && o.pr.p.w < 25 ? ' · freezing' : ''));
   }
 }
 const nearestPlayer = (x, z) => { let best = { x: camera.position.x, z: camera.position.z, d: 1e9 }; for (const p of allPlayers()) { const d = Math.hypot(p.x - x, p.z - z); if (d < best.d) best = { x: p.x, z: p.z, d }; } return best; };
