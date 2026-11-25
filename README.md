@@ -1,0 +1,43 @@
+# Van Helsing: Blurry Evidence
+
+A first-person browser game about a team of cryptid hunters in a rusty old van, trying to get one photo of a monster that isn't blurry. Funny, a bit creepy, not horror.
+
+You start in the little town of Pine Hollow. Take the van out into the foggy woods, set up trail cams, and photograph Gary (tall, mossy, antlers), Kevin the moth (huge, loves lights), the Lake Thing and the peepers. Stay warm: it's cold out there and cozy in the van.
+
+## Play
+
+Open `van.html` in a browser (it loads Three.js from a CDN, so you need to be online). The older Night 1 prototype is `index.html`.
+
+Multiplayer only works when the game is opened as a shared artifact on claude.ai. Opened anywhere else it runs single player.
+
+## Controls
+
+| On foot | |
+|---|---|
+| WASD + mouse | walk and look (Shift runs) |
+| E | use what you're looking at: doors, seats, fridge, TV, ladder... |
+| 1-4 / wheel | flashlight, camera, cryptometer, trail cams |
+| Click / R | use the gear (right-click or Q lifts the camera to your eye) |
+| I / Tab | the bag: your photos, bestiary and goals |
+| F | van lights |
+
+| Driving | |
+|---|---|
+| W / S | gas, brake and reverse |
+| A / D | steer |
+| Space | handbrake |
+| L / H | headlights, horn |
+
+## How it's made
+
+- `van.html` is the whole game (Three.js).
+- `models/` holds the 3D models the game loads, exported from Blender:
+  - `truck.js`: the van, from `blender/make_truck.py`
+  - `creatures.js`: monsters, trees, town, landmarks, van furniture, from `blender/make_creatures.py`
+  - `items.js`: the hand-made flashlight, camera and cryptometer, from `blender/use_items.py`
+- The `blender/` scripts build the `.blend` files and export them. Run them with Blender 4.4:
+
+```
+blender --background --python blender/make_creatures.py
+blender --background --python blender/use_creatures.py
+```

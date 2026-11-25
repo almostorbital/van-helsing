@@ -1,0 +1,437 @@
+# Builds the Van Helsing van in Blender and saves it as Downloads/"truck AI.blend".
+# Open that file in Blender to look at it or change it. Every part is its own object with a clear name;
+# the windows, doorway and wheel arches are cut by the wire "cut ..." objects (move them to move the holes).
+#   "C:\Program Files\Blender Foundation\Blender 4.4\blender.exe" --background --python blender/make_truck.py
+# Then run blender/use_truck.py to put it in the game.
+#
+# Layout (Blender units = metres): front points along +Y, the floor you stand on is at Z = 0.
+# Objects named "door L ..." and "door R ..." become the two swinging back doors.
+import bpy, bmesh, math, os
+from mathutils import Vector, Matrix
+
+OUT = os.path.join(os.path.expanduser('~'), 'Downloads', 'truck AI.blend')
+
+COLORS = {
+    'vehicle body': '#cdc2a3',   # old cream paint, gone a bit grubby
+    'stripe': '#3f6f6a',         # teal stripe, matches the VAN HELSING sign
+    'trim': '#242426',           # rubber seals, wheel wells, mirrors
+    'rust': '#8a4520',
+    'rust dark': '#4a2210',
+    'ladder': '#6e7175',
+    'crate': '#8a7350',          # cardboard evidence boxes
+    'shelf': '#5e4027',
+    'couch': '#3b2a20',
+    'cushion': '#7a3b2e',          # rust-orange 70s corduroy
+    'blanket': '#4f6b5a',
+    'pillow': '#c9a24a',
+    'pizza box': '#b89a6a',
+    'wall panel': '#7a5634',
+    'headliner': '#5d5046',
+    'rope': '#a08b62',
+    'garlic': '#ece6d6',
+    'lava': '#ff6a3a',
+    'appliance': '#2a2c30',
+    'coffee': '#3a1e10',
+    'mug': '#c23a2a',
+    'extinguisher': '#c0281e',
+    'first aid': '#ece9e2',
+    'map': '#d8cfb0',
+    'chrome': '#a9aeb4',
+    'bumper': '#8d9298',
+    'grille': '#1b1b1d',
+    'marker': '#e0891e',         # amber marker lights
+    'LIGHT': '#fff2c0',          # headlights and ceiling lights
+    'TAIL LIGHTS': '#c0281e',
+    'window': '#9fc3d6',
+    'inside': '#3b3b3e',
+    'dashboard': '#2b2b2e',
+    'dashboard computer': '#18201d',
+    'table': '#6b4a2e',
+    'cork board': '#a07a4c',
+}
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+
+def lin(h):
+    c = [int(h[i:i+2], 16) / 255 for i in (1, 3, 5)]
+    return [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+
+def mat(name):
+    m = bpy.data.materials.get(name)
+    if m: return m
+    m = bpy.data.materials.new(name); m.use_nodes = True
+    r, g, b = lin(COLORS[name])
+    bsdf = m.node_tree.nodes['Principled BSDF']
+    bsdf.inputs['Base Color'].default_value = (r, g, b, 1); m.diffuse_color = (r, g, b, 1)
+    if name in ('LIGHT', 'TAIL LIGHTS', 'marker'):
+        bsdf.inputs['Emission Color'].default_value = (r, g, b, 1); bsdf.inputs['Emission Strength'].default_value = 2
+    if name == 'window':
+        bsdf.inputs['Alpha'].default_value = 0.25; m.diffuse_color = (r, g, b, 0.25)
+        try: m.surface_render_method = 'BLENDED'
+        except Exception: pass
+    if name in ('chrome', 'bumper'):
+        bsdf.inputs['Metallic'].default_value = 0.8; bsdf.inputs['Roughness'].default_value = 0.3
+    return m
+
+VAN = bpy.data.collections.new('Van'); scene.collection.children.link(VAN)
+CUTS = bpy.data.collections.new('Cutters (holes)'); scene.collection.children.link(CUTS)
+
+def make(name, bm, m):
+    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
+    o = bpy.data.objects.new(name, me)
+    if name.startswith('cut'):
+        CUTS.objects.link(o); o.display_type = 'WIRE'; o.hide_render = True
+    else:
+        VAN.objects.link(o)
+    me.materials.append(mat(m))
+    return o
+
+def box(name, x0, x1, y0, y1, z0, z1, m):
+    bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1)
+    for v in bm.verts:
+        v.co = Vector(((x0 + x1) / 2 + v.co.x * (x1 - x0), (y0 + y1) / 2 + v.co.y * (y1 - y0), (z0 + z1) / 2 + v.co.z * (z1 - z0)))
+    return make(name, bm, m)
+
+def prism(name, pts, x0, x1, m):
+    """A side profile (list of (y, z) points) pushed out sideways from x0 to x1."""
+    bm = bmesh.new()
+    a = [bm.verts.new((x0, y, z)) for y, z in pts]; b = [bm.verts.new((x1, y, z)) for y, z in pts]
+    bm.faces.new(a); bm.faces.new(list(reversed(b)))
+    for i in range(len(pts)):
+        j = (i + 1) % len(pts); bm.faces.new((a[i], b[i], b[j], a[j]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    return make(name, bm, m)
+
+def cyl(name, axis, c, r, length, m, segs=24):
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=segs, radius1=r, radius2=r, depth=length)
+    rot = {'x': Matrix.Rotation(math.pi / 2, 4, 'Y'), 'y': Matrix.Rotation(math.pi / 2, 4, 'X'), 'z': Matrix()}[axis]
+    bmesh.ops.transform(bm, matrix=Matrix.Translation(Vector(c)) @ rot, verts=bm.verts)
+    return make(name, bm, m)
+
+def ring_x(name, x0, x1, y, z, r_in, r_out, m, segs=28):
+    """A flat ring (like a window frame) facing sideways, between x0 and x1."""
+    bm = bmesh.new()
+    rings = [[bm.verts.new((x, y + r * math.cos(a), z + r * math.sin(a))) for a in (i * 2 * math.pi / segs for i in range(segs))]
+             for x, r in ((x0, r_in), (x0, r_out), (x1, r_out), (x1, r_in))]
+    for k in range(4):
+        A, B = rings[k], rings[(k + 1) % 4]
+        for i in range(segs):
+            j = (i + 1) % segs; bm.faces.new((A[i], A[j], B[j], B[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    return make(name, bm, m)
+
+def cut(target, cutter):
+    md = target.modifiers.new(cutter.name, 'BOOLEAN')
+    md.operation = 'DIFFERENCE'; md.solver = 'EXACT'; md.object = cutter
+    md.material_mode = 'TRANSFER'   # the hole's walls take the cutter's material
+    return md
+
+import random
+RNG = random.Random(7)  # same rust every time you rebuild
+
+def plate(name, plane, pos, cu, cv, ru, rv, m, jag=0.35, n=14):
+    """A thin, ragged patch lying on a flat surface: plane 'x' (side), 'y' (front/back) or 'z' (roof).
+    pos = how far out along that axis (pos[0] to pos[1]), (cu, cv) = centre, (ru, rv) = size."""
+    pts = []
+    for i in range(n):
+        a = i * 2 * math.pi / n
+        k = 1 - jag / 2 + RNG.random() * jag
+        pts.append((cu + math.cos(a) * ru * k, cv + math.sin(a) * rv * k))
+    bm = bmesh.new()
+    def P(u, v, w):
+        return {'x': (w, u, v), 'y': (u, w, v), 'z': (u, v, w)}[plane]
+    a = [bm.verts.new(P(u, v, pos[0])) for u, v in pts]; b = [bm.verts.new(P(u, v, pos[1])) for u, v in pts]
+    bm.faces.new(a); bm.faces.new(list(reversed(b)))
+    for i in range(n):
+        j = (i + 1) % n; bm.faces.new((a[i], b[i], b[j], a[j]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    return make(name, bm, m)
+
+def rust(name, plane, out, cu, cv, ru, rv, sign=1):
+    """A rust patch: orange-brown blotch with a darker pitted middle. out = surface position, sign = which way is outside."""
+    plate(name, plane, sorted((out + sign * 0.004, out + sign * 0.008)), cu, cv, ru, rv, 'rust')
+    plate(name + ' pit', plane, sorted((out + sign * 0.008, out + sign * 0.011)), cu + RNG.uniform(-0.2, 0.2) * ru,
+          cv + RNG.uniform(-0.2, 0.2) * rv, ru * 0.5, rv * 0.5, 'rust dark', jag=0.6)
+
+# ---------------- body shell: a boxy step van ----------------
+# side profile (y = front/back, z = up): tall flat box, a nearly upright windshield under a roof visor, a short stubby hood
+REAR, ROOFZ = -3.1, 2.45
+OUTER = [(REAR, -0.12), (2.95, -0.12), (3.1, 0.05), (3.12, 0.85), (3.0, 1.05), (2.2, 1.2), (2.12, 1.3),
+         (1.97, 2.3), (2.1, 2.33), (2.1, ROOFZ), (REAR, ROOFZ)]
+body = prism('body', OUTER, -1.25, 1.25, 'vehicle body')
+bev = body.modifiers.new('rounded edges', 'BEVEL')
+bev.width = 0.06; bev.segments = 3; bev.limit_method = 'ANGLE'; bev.angle_limit = math.radians(25)
+
+def ws_y(z, inset=0.0):  # where the windshield is at height z
+    return 2.12 - 0.15 * (z - 1.3) - inset
+
+# hollow it out: everything inside becomes the room you walk around in
+cut(body, prism('cut inside', [(REAR + 0.06, 0), (ws_y(1.3, 0.06), 0), (ws_y(1.3, 0.06), 1.3), (ws_y(ROOFZ - 0.06, 0.06), ROOFZ - 0.06),
+                               (REAR + 0.06, ROOFZ - 0.06)], -1.19, 1.19, 'inside'))
+# back doorway
+cut(body, box('cut back doorway', -1.12, 1.12, REAR - 0.15, REAR + 0.12, -0.005, 2.2, 'trim'))
+# windshield, two halves with a pillar between
+for i, (x0, x1) in enumerate([(-1.15, -0.04), (0.04, 1.15)]):
+    cut(body, box('cut windshield %d' % i, x0, x1, 1.75, 2.3, 1.4, 2.2, 'trim'))
+# cab side windows (both sides), slanted at the front to follow the windshield
+CABWIN = [(1.0, 1.3), (ws_y(1.3, 0.09), 1.3), (ws_y(2.15, 0.09), 2.15), (1.0, 2.15)]
+cut(body, prism('cut cab windows', CABWIN, -1.45, 1.45, 'trim'))
+# one long rectangular window on the left side of the back
+WIN = (-2.35, -0.85, 1.3, 1.95)  # y from, y to, z from, z to
+cut(body, box('cut side window', -1.45, -1.0, WIN[0], WIN[1], WIN[2], WIN[3], 'trim'))
+# wheel arches
+ARCHES = (('front', 2.4), ('rear', -1.85))
+for name, y in ARCHES:
+    for sx in (-1, 1):
+        cut(body, cyl('cut arch %s %s' % (name, 'L' if sx < 0 else 'R'), 'x', (sx * 1.165, y, -0.12), 0.55, 0.57, 'trim'))
+
+# glass
+GL = [(ws_y(2.2, 0.035), 2.2), (ws_y(2.2, 0.025), 2.2), (ws_y(1.4, 0.025), 1.4), (ws_y(1.4, 0.035), 1.4)]
+prism('windshield glass', GL, -1.15, 1.15, 'window')
+for sx in (-1, 1):
+    prism('cab window glass %s' % ('L' if sx < 0 else 'R'), CABWIN, sx * 1.215, sx * 1.225, 'window')
+box('side window glass', -1.225, -1.215, WIN[0], WIN[1], WIN[2], WIN[3], 'window')
+# rubber frame around the side window
+for nm, (y0, y1, z0, z1) in {'top': (WIN[0] - 0.05, WIN[1] + 0.05, WIN[3], WIN[3] + 0.05), 'bottom': (WIN[0] - 0.05, WIN[1] + 0.05, WIN[2] - 0.05, WIN[2]),
+                             'back': (WIN[0] - 0.05, WIN[0], WIN[2], WIN[3]), 'front': (WIN[1], WIN[1] + 0.05, WIN[2], WIN[3])}.items():
+    box('side window frame %s' % nm, -1.262, -1.25, y0, y1, z0, z1, 'trim')
+# visor lip over the windshield
+box('windshield visor', -1.2, 1.2, 2.05, 2.16, 2.3, 2.36, 'trim')
+
+# paint stripes and trim on the outside
+for sx in (-1, 1):
+    s = 'L' if sx < 0 else 'R'
+    x0, x1 = sorted((sx * 1.25, sx * 1.257))
+    box('stripe %s' % s, x0, x1, REAR + 0.06, 2.85, 0.86, 0.98, 'stripe')
+    box('pinstripe %s' % s, x0, x1, REAR + 0.06, 2.85, 0.78, 0.81, 'stripe')
+    box('cab door seam %s' % s, x0, x1, 0.93, 0.955, 0.05, 2.25, 'trim')
+    # mirrors on long arms, like a delivery van
+    ax0, ax1 = sorted((sx * 1.22, sx * 1.5))
+    box('mirror arm %s' % s, ax0, ax1, 2.0, 2.04, 1.62, 1.66, 'trim')
+    mx0, mx1 = sorted((sx * 1.46, sx * 1.53))
+    box('mirror %s' % s, mx0, mx1, 1.94, 2.06, 1.4, 1.9, 'trim')
+    # amber marker lights on the sides
+    kx0, kx1 = sorted((sx * 1.25, sx * 1.265))
+    box('marker front %s' % s, kx0, kx1, 2.75, 2.88, 0.55, 0.62, 'marker')
+    box('marker rear %s' % s, kx0, kx1, REAR + 0.15, REAR + 0.3, 2.15, 2.22, 'marker')
+    # tail lights in the corners beside the doorway
+    tx0, tx1 = sorted((sx * 1.13, sx * 1.215))
+    box('tail light %s' % s, tx0, tx1, REAR - 0.015, REAR + 0.01, 0.45, 1.15, 'TAIL LIGHTS')
+    # rear wheel tubs inside (cover the wheel tops)
+    ux0, ux1 = sorted((sx * 0.84, sx * 1.19))
+    box('wheel tub %s' % s, ux0, ux1, -1.85 - 0.6, -1.85 + 0.6, 0, 0.5, 'inside')
+# roof marker lights along the visor
+for i in range(5):
+    x = -0.5 + i * 0.25
+    box('roof marker %d' % i, x - 0.05, x + 0.05, 1.98, 2.06, ROOFZ - 0.02, ROOFZ + 0.05, 'marker')
+
+# front end: grille, headlights, bumper
+box('grille', -0.55, 0.55, 3.06, 3.125, 0.3, 0.75, 'grille')
+for i, z in enumerate((0.4, 0.52, 0.64)):
+    box('grille bar %d' % i, -0.55, 0.55, 3.125, 3.135, z - 0.012, z + 0.012, 'chrome')
+for sx in (-1, 1):
+    s = 'L' if sx < 0 else 'R'
+    cyl('headlight rim %s' % s, 'y', (sx * 0.85, 3.115, 0.55), 0.165, 0.05, 'chrome')
+    cyl('headlight %s' % s, 'y', (sx * 0.85, 3.13, 0.55), 0.13, 0.04, 'LIGHT')
+box('front bumper', -1.3, 1.3, 3.05, 3.27, -0.08, 0.18, 'bumper')
+box('rear step bumper', -1.25, 1.25, REAR - 0.22, REAR - 0.07, -0.12, -0.01, 'bumper')
+
+# ladder on the right back corner, up and over the roof edge
+LY = (-2.98, -2.62)  # the two rails
+for i, y in enumerate(LY):
+    box('ladder rail %d' % i, 1.29, 1.33, y - 0.02, y + 0.02, 0.35, ROOFZ + 0.3, 'ladder')
+    box('ladder hoop %d' % i, 1.0, 1.33, y - 0.02, y + 0.02, ROOFZ + 0.26, ROOFZ + 0.3, 'ladder')
+    box('ladder hoop foot %d' % i, 1.0, 1.04, y - 0.02, y + 0.02, ROOFZ, ROOFZ + 0.28, 'ladder')
+    for j, z in enumerate((0.6, 1.5, 2.3)):
+        box('ladder bracket %d %d' % (i, j), 1.25, 1.3, y - 0.015, y + 0.015, z - 0.015, z + 0.015, 'ladder')
+z = 0.5
+while z < ROOFZ + 0.2:
+    box('ladder rung %.2f' % z, 1.29, 1.33, LY[0], LY[1], z - 0.015, z + 0.015, 'ladder'); z += 0.3
+
+# ---------------- rust ----------------
+def off_glass(sx, y, z, ry, rz):  # keep rust off the windows
+    boxes = [(1.0 - 0.05, 2.1, 1.25, 2.2)] + ([(WIN[0] - 0.08, WIN[1] + 0.08, WIN[2] - 0.08, WIN[3] + 0.08)] if sx < 0 else [])
+    return all(y + ry < a or y - ry > b or z + rz < c or z - rz > d for a, b, c, d in boxes)
+def spot(sx):
+    while True:
+        y, z, ry, rz = RNG.uniform(-2.8, 1.7), RNG.uniform(0.3, 2.2), RNG.uniform(0.05, 0.14), RNG.uniform(0.04, 0.1)
+        if off_glass(sx, y, z, ry, rz): return y, z, ry, rz
+for sx in (-1, 1):
+    s = 'L' if sx < 0 else 'R'
+    out = sx * 1.257  # just outside the stripes
+    # along the bottom edge and above the wheel arches, where water sits
+    rust('rust rear arch %s' % s, 'x', out, -1.85 + RNG.uniform(-0.1, 0.1), 0.6, 0.75, 0.13, sx)
+    rust('rust front arch %s' % s, 'x', out, 2.4 + RNG.uniform(-0.1, 0.1), 0.58, 0.6, 0.11, sx)
+    rust('rust rear corner %s' % s, 'x', out, -2.85, 0.12, 0.22, 0.2, sx)
+    rust('rust sill %s' % s, 'x', out, 0.25 + RNG.uniform(-0.3, 0.3), 0.04, 0.6, 0.09, sx)
+    rust('rust cab corner %s' % s, 'x', out, 1.45, 0.08, 0.25, 0.11, sx)
+    # spots and scabs higher up
+    for k in range(5):
+        rust('rust spot %s %d' % (s, k), 'x', out, *spot(sx), sx)
+    # drips running down from the roof seam
+    for k in range(4):
+        y = RNG.uniform(-2.9, 0.8)
+        while not off_glass(sx, y, 2.1, 0.03, 0.25): y = RNG.uniform(-2.9, 0.8)
+        plate('rust drip %s %d' % (s, k), 'x', sorted((out + sx * 0.004, out + sx * 0.007)), y, 2.12, 0.025, RNG.uniform(0.12, 0.25), 'rust', jag=0.2, n=8)
+# drips under the side window corners
+for k, y in enumerate((WIN[0] + 0.1, WIN[1] - 0.15)):
+    plate('rust window drip %d' % k, 'x', (-1.268, -1.265), y, WIN[2] - 0.25, 0.03, 0.22, 'rust', jag=0.2, n=8)
+# roof
+for k in range(6):
+    plate('rust roof %d' % k, 'z', (ROOFZ + 0.002, ROOFZ + 0.006), RNG.uniform(-0.9, 0.9), RNG.uniform(-2.8, 1.6),
+          RNG.uniform(0.1, 0.35), RNG.uniform(0.1, 0.4), 'rust' if k % 2 else 'rust dark')
+# front, under the headlights and around the bumper
+for sx in (-1, 1):
+    rust('rust nose %s' % ('L' if sx < 0 else 'R'), 'y', 3.11, sx * 0.85, 0.22, 0.25, 0.1)
+# back corners beside the doors
+for sx in (-1, 1):
+    plate('rust back corner %s' % ('L' if sx < 0 else 'R'), 'y', (REAR - 0.014, REAR - 0.01), sx * 1.18, 0.2, 0.05, 0.18, 'rust')
+
+# ---------------- back doors ----------------
+for sx in (-1, 1):
+    s = 'L' if sx < 0 else 'R'
+    x0, x1 = sorted((sx * 1.115, sx * 0.006))
+    d = box('door %s' % s, x0, x1, REAR - 0.06, REAR, 0.0, 2.14, 'vehicle body')
+    wx0, wx1 = sorted((sx * 0.95, sx * 0.25))
+    cut(d, box('cut door %s window' % s, wx0, wx1, REAR - 0.3, REAR + 0.2, 1.2, 1.9, 'trim'))
+    box('door %s glass' % s, wx0, wx1, REAR - 0.035, REAR - 0.025, 1.2, 1.9, 'window')
+    box('door %s stripe' % s, x0, x1, REAR - 0.067, REAR - 0.06, 0.86, 0.98, 'stripe')
+    box('door %s pinstripe' % s, x0, x1, REAR - 0.067, REAR - 0.06, 0.78, 0.81, 'stripe')
+    if sx > 0:
+        box('door R handle', 0.08, 0.26, REAR - 0.09, REAR - 0.06, 1.05, 1.09, 'chrome')
+    # rust along the bottom of each door and a spot under the window
+    plate('door %s rust' % s, 'y', (REAR - 0.075, REAR - 0.071), sx * 0.55, 0.15, 0.4, 0.12, 'rust')
+    plate('door %s rust pit' % s, 'y', (REAR - 0.078, REAR - 0.075), sx * 0.5, 0.13, 0.2, 0.06, 'rust dark', jag=0.6)
+    plate('door %s rust spot' % s, 'y', (REAR - 0.075, REAR - 0.071), sx * 0.75, 1.1, 0.08, 0.06, 'rust')
+
+# ---------------- inside ----------------
+DASH_BACK = ws_y(1.3, 0.06) - 0.42
+box('dashboard', -1.19, 1.19, DASH_BACK, ws_y(1.3, 0.06), 0, 0.95, 'dashboard')
+g0, g1 = DASH_BACK + 0.07, DASH_BACK + 0.35
+prism('gauge pod', [(g0, 0.95), (g1, 0.95), (g1, 1.1), (g0, 0.97)], -1.05, -0.35, 'dashboard')
+prism('dashboard computer', [(g0, 0.975), (g1, 1.105), (g1, 1.125), (g0, 0.995)], -1.03, -0.37, 'dashboard computer')
+box('counter', 0.62, 1.19, REAR + 0.1, 0.5, 0, 0.8, 'table')
+box('cork board', -1.19, -1.16, -0.55, 0.45, 0.95, 1.85, 'cork board')
+for i, (y0, y1) in enumerate(((-0.4, 0.4), (-2.3, -1.5))):
+    box('ceiling light %d' % i, -0.3, 0.3, y0, y1, ROOFZ - 0.085, ROOFZ - 0.065, 'LIGHT')
+
+# ---------------- extra details ----------------
+# riveted panel seams on the cargo sides
+for sx in (-1, 1):
+    s = 'L' if sx < 0 else 'R'
+    x0, x1 = sorted((sx * 1.25, sx * 1.256))
+    for y in (-2.62, -0.62):
+        box('panel seam %s %.1f' % (s, y), x0, x1, y - 0.008, y + 0.008, 0.02, ROOFZ - 0.06, 'trim')
+        rx0, rx1 = sorted((sx * 1.25, sx * 1.262))
+        z = 0.12
+        while z < ROOFZ - 0.1:
+            if not (0.76 < z < 1.0):  # not on the stripes
+                box('rivet %s %.1f %.2f' % (s, y, z), rx0, rx1, y - 0.06, y - 0.035, z - 0.012, z + 0.012, 'chrome')
+                box('rivet %s %.1f %.2f b' % (s, y, z), rx0, rx1, y + 0.035, y + 0.06, z - 0.012, z + 0.012, 'chrome')
+            z += 0.22
+# roof seam rail along both top edges
+for sx in (-1, 1):
+    box('roof rail %s' % ('L' if sx < 0 else 'R'), *sorted((sx * 1.16, sx * 1.22)), REAR + 0.1, 1.95, ROOFZ, ROOFZ + 0.035, 'trim')
+# windshield wipers, parked at the bottom
+for sx in (-1, 1):
+    box('wiper %s' % ('L' if sx < 0 else 'R'), sx * 0.55 - 0.42, sx * 0.55 + 0.42, ws_y(1.45) + 0.012, ws_y(1.45) + 0.03, 1.44, 1.46, 'trim')
+# amber turn signals beside the headlights
+for sx in (-1, 1):
+    box('turn signal %s' % ('L' if sx < 0 else 'R'), *sorted((sx * 1.05, sx * 1.2)), 3.1, 3.135, 0.5, 0.62, 'marker')
+# radio antenna (for listening to static), roof vent, fuel cap, mud flaps
+cyl('antenna base', 'z', (1.0, 1.6, ROOFZ + 0.02), 0.04, 0.05, 'trim', segs=10)
+cyl('antenna', 'z', (1.0, 1.6, ROOFZ + 0.42), 0.008, 0.8, 'chrome', segs=6)
+box('roof vent', -0.35, 0.35, -2.55, -2.0, ROOFZ, ROOFZ + 0.1, 'trim')
+box('roof vent lid', -0.38, 0.38, -2.58, -1.97, ROOFZ + 0.1, ROOFZ + 0.13, 'bumper')
+cyl('fuel cap', 'x', (1.255, -0.35, 0.55), 0.08, 0.03, 'chrome', segs=14)
+for sx in (-1, 1):
+    box('mud flap %s' % ('L' if sx < 0 else 'R'), *sorted((sx * 0.95, sx * 1.22)), -1.85 - 0.6, -1.85 - 0.58, -0.38, 0.0, 'trim')
+
+# ---------------- more inside ----------------
+# a shelf over the side window, loaded with evidence boxes
+box('shelf', -1.19, -0.82, -2.9, -0.7, 2.05, 2.08, 'shelf')
+box('shelf lip', -0.84, -0.82, -2.9, -0.7, 2.08, 2.14, 'shelf')
+for i, (y, w, h) in enumerate(((-2.7, 0.35, 0.2), (-2.25, 0.4, 0.22), (-1.75, 0.3, 0.16), (-1.3, 0.42, 0.21), (-0.95, 0.28, 0.18))):
+    box('evidence box %d' % i, -1.17, -0.86, y - w / 2, y + w / 2, 2.08, 2.08 + h, 'crate')
+# couch along the left wall, under the window (it sits over the wheel tub)
+box('couch base', -1.19, -0.72, -2.43, -0.95, 0, 0.5, 'couch')
+box('couch seat cushion', -1.15, -0.74, -2.4, -0.98, 0.5, 0.62, 'cushion')
+box('couch back cushion', -1.19, -1.05, -2.4, -0.98, 0.62, 1.2, 'cushion')
+box('blanket', -1.06, -0.7, -2.1, -1.55, 0.6, 0.65, 'blanket')
+box('blanket drape', -0.72, -0.7, -2.1, -1.55, 0.25, 0.65, 'blanket')
+box('pillow', -1.04, -0.9, -2.38, -2.05, 0.62, 0.9, 'pillow')
+box('pizza box', -1.0, -0.76, -1.35, -1.08, 0.62, 0.66, 'pizza box')
+# warm wood panelling on the lower walls and a vinyl ceiling liner
+box('wall panel L front', -1.19, -1.184, -0.95, 0.95, 0.0, 0.95, 'wall panel')
+box('wall panel L back', -1.19, -1.184, REAR + 0.06, -2.43, 0.0, 0.95, 'wall panel')
+for y in (-0.6, -0.25, 0.1, 0.45, 0.8):
+    box('panel groove %.2f' % y, -1.185, -1.182, y - 0.006, y + 0.006, 0.0, 0.95, 'trim')
+box('wall panel trim L', -1.19, -1.175, REAR + 0.06, 0.95, 0.95, 0.98, 'shelf')
+box('ceiling liner', -1.185, 1.185, REAR + 0.06, ws_y(ROOFZ - 0.06, 0.06) - 0.02, ROOFZ - 0.075, ROOFZ - 0.069, 'headliner')
+for y in (-2.6, -1.9, -1.1, -0.45, 0.6, 1.3):
+    box('ceiling rib %.1f' % y, -1.185, 1.185, y - 0.02, y + 0.02, ROOFZ - 0.095, ROOFZ - 0.075, 'shelf')
+# a string of garlic by the back doors (it IS called Van Helsing)
+gy = REAR + 0.25
+pts = [(-1.05 + i * 0.21, ROOFZ - 0.1 - 0.16 * math.sin(math.pi * i / 10)) for i in range(11)]
+for i in range(10):
+    (x0, z0), (x1, z1) = pts[i], pts[i + 1]
+    box('garlic rope %d' % i, min(x0, x1), max(x0, x1) + 0.01, gy - 0.006, gy + 0.006, min(z0, z1) - 0.006, max(z0, z1) + 0.006, 'rope')
+for i in range(1, 10, 2):
+    x, z = pts[i]
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=1, radius=0.05)
+    bmesh.ops.scale(bm, vec=(1, 1, 1.15), verts=bm.verts); bmesh.ops.translate(bm, vec=(x, gy, z - 0.07), verts=bm.verts)
+    make('garlic %d' % i, bm, 'garlic')
+    box('garlic stem %d' % i, x - 0.008, x + 0.008, gy - 0.008, gy + 0.008, z - 0.03, z, 'rope')
+# lava lamp, coffee maker and a mug on the counter
+cyl('lava lamp base', 'z', (1.05, -1.42, 0.86), 0.07, 0.12, 'chrome', segs=12)
+cyl('lava lamp glass', 'z', (1.05, -1.42, 1.04), 0.05, 0.24, 'lava', segs=12)
+cyl('lava lamp cap', 'z', (1.05, -1.42, 1.19), 0.035, 0.06, 'chrome', segs=12)
+box('coffee maker', 0.92, 1.16, 0.12, 0.42, 0.8, 1.15, 'appliance')
+box('coffee maker top', 0.82, 1.16, 0.12, 0.42, 1.15, 1.2, 'appliance')
+cyl('coffee pot', 'z', (0.86, 0.27, 0.88), 0.06, 0.14, 'coffee', segs=12)
+cyl('mug', 'z', (0.75, -0.05, 0.85), 0.045, 0.1, 'mug', segs=12)
+# safety first: fire extinguisher and first aid kit on the left wall
+cyl('fire extinguisher', 'z', (-1.1, -2.85, 1.2), 0.07, 0.42, 'extinguisher', segs=12)
+cyl('extinguisher top', 'z', (-1.1, -2.85, 1.45), 0.03, 0.08, 'trim', segs=8)
+box('first aid kit', -1.19, -1.11, -0.79, -0.6, 1.0, 1.2, 'first aid')
+box('first aid cross a', -1.112, -1.108, -0.715, -0.675, 1.04, 1.16, 'extinguisher')
+box('first aid cross b', -1.112, -1.108, -0.755, -0.635, 1.08, 1.12, 'extinguisher')
+# a map of the woods on the right wall, above the monitors (the game draws on it)
+box('map', 1.183, 1.19, -1.35, 0.35, 1.42, 2.02, 'map')
+
+# your TV, standing on the counter and facing into the van, plus two smaller copies of it as the work monitors
+TV_FILE = os.path.join(os.path.expanduser('~'), 'Downloads', 'tv.blend')
+TVS = [  # name, width, y position, screen material name (the game shows something different on each)
+    ('tv', 0.9, -2.05, 'screen'),
+    ('monitor periscope', 0.5, -0.95, 'screen periscope'),
+    ('monitor tracker', 0.5, -0.3, 'screen tracker'),
+]
+if os.path.exists(TV_FILE):
+    with bpy.data.libraries.load(TV_FILE) as (src, dst):
+        dst.objects = [n for n in src.objects]
+    base = next((o for o in dst.objects if o is not None and o.type == 'MESH'), None)
+    if base:
+        dims = max(base.dimensions)
+        lo_z = min(Vector(c).z for c in base.bound_box) * base.scale.z
+        for name, width, y, screen in TVS:
+            o = base.copy(); o.data = base.data.copy(); o.name = name
+            for i, m in enumerate(o.data.materials):   # give each TV its own screen
+                if m and m.name.startswith('screen') and m.name != screen:
+                    sm = m.copy(); sm.name = screen; o.data.materials[i] = sm
+            VAN.objects.link(o)
+            sz = width / dims
+            o.scale = [v * sz for v in base.scale]
+            o.rotation_euler = (0, 0, math.pi)              # screen faces into the van
+            o.location = (0.97 if width < 0.8 else 0.95, y, 0.8 - lo_z * sz)
+
+# ---------------- a nice view when you open the file ----------------
+sun = bpy.data.objects.new('Sun', bpy.data.lights.new('Sun', 'SUN')); scene.collection.objects.link(sun)
+sun.rotation_euler = (math.radians(50), 0, math.radians(35)); sun.data.energy = 3
+cam = bpy.data.objects.new('Camera', bpy.data.cameras.new('Camera')); scene.collection.objects.link(cam)
+cam.location = (7.5, 7.5, 3.6)
+cam.rotation_euler = (Vector((0, 0, 1.0)) - cam.location).to_track_quat('-Z', 'Y').to_euler()
+scene.camera = cam
+bpy.ops.wm.save_as_mainfile(filepath=OUT)
+print('SAVED', OUT)

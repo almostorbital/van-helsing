@@ -1,0 +1,2473 @@
+<title>Van Helsing Test Drive</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Special+Elite&family=VT323&display=swap">
+<style>
+/* Layout: full-bleed WebGL night scene; dashboard-style readouts pinned to corners. Single dark look by design. */
+:root{
+  --night:#070b14;
+  --panel:#0e131c;
+  --line:#2b3748;
+  --text:#dfe6e9;
+  --dim:#8996a3;
+  --amber:#f2c14e;
+  --amber-ink:#1c1505;
+  --teal:#7fd1c7;
+  --paper:#ece4cf;
+  --paper-ink:#2b2519;
+  --f-hud:'VT323', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --f-type:'Special Elite', 'Courier New', Courier, monospace;
+  --f-body:system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color-scheme:dark;
+}
+html,body{height:100%;margin:0;background:var(--night);color:var(--text);overflow:hidden;font-family:var(--f-body)}
+[hidden]{display:none!important}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none}
+.hud{position:fixed;inset:0;pointer-events:none;font-family:var(--f-hud);text-shadow:0 1px 2px rgba(0,0,0,.9);z-index:5}
+.tl{position:absolute;top:calc(14px + env(safe-area-inset-top,0px));left:max(16px,env(safe-area-inset-left,0px))}
+#mode{font-size:32px;letter-spacing:.08em;line-height:1}
+#where{font-size:19px;color:var(--dim);letter-spacing:.08em}
+.bl{position:absolute;bottom:calc(16px + env(safe-area-inset-bottom,0px));left:max(16px,env(safe-area-inset-left,0px));font-size:19px;color:var(--dim);letter-spacing:.05em;max-width:calc(100vw - 32px)}
+.bl b{color:var(--amber);font-weight:normal}
+.br{position:absolute;bottom:calc(14px + env(safe-area-inset-bottom,0px));right:max(16px,env(safe-area-inset-right,0px));text-align:right}
+#speed{font-size:64px;line-height:.9;color:var(--amber)}
+#speed small{font-size:24px;color:var(--dim);margin-left:4px}
+#gear{font-size:20px;color:var(--dim);letter-spacing:.12em}
+#cross{position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:var(--text);opacity:.7}
+#prompt{position:absolute;left:50%;top:calc(50% + 30px);transform:translateX(-50%);font-size:24px;color:var(--amber);white-space:nowrap}
+#toast{position:absolute;left:50%;top:calc(22% + env(safe-area-inset-top,0px));transform:translateX(-50%);font-size:24px;background:rgba(7,11,20,.8);border:1px solid var(--amber);color:var(--amber);padding:4px 12px;opacity:0;transition:opacity .3s}
+#toast.show{opacity:1}
+.screen{position:fixed;inset:0;z-index:20;display:grid;place-items:center;overflow:auto;background:rgba(4,6,11,.78);padding-block:24px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.card{width:min(640px,100%);display:grid;gap:18px}
+.kicker{font-family:var(--f-hud);font-size:22px;letter-spacing:.18em;color:var(--dim);text-transform:uppercase}
+.logo{font-family:var(--f-type);font-weight:normal;font-size:clamp(44px,9vw,88px);line-height:.95;margin:0;text-shadow:12px 0 6px rgba(223,230,233,.2),24px 0 14px rgba(223,230,233,.08)}
+.logo span{color:var(--amber)}
+.keys{background:var(--panel);border:1px solid var(--line);padding:14px 18px;font-family:var(--f-hud);font-size:20px;display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0}
+.keys dt{color:var(--amber);white-space:nowrap}
+.keys dd{margin:0}
+.keys .h{grid-column:1/-1;color:var(--dim);letter-spacing:.14em;font-size:17px;margin-top:6px}
+.keys .h:first-child{margin-top:0}
+.btn{justify-self:start;font-family:var(--f-hud);font-size:26px;letter-spacing:.06em;padding:7px 20px 6px;background:var(--amber);color:var(--amber-ink);border:0;cursor:pointer}
+.btn:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.pause{text-align:center;display:grid;gap:8px}
+.pause h2{font-family:var(--f-type);font-weight:normal;font-size:40px;margin:0}
+.pause p{margin:0;color:var(--dim);font-family:var(--f-hud);font-size:22px}
+#err{position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:20px;font-family:var(--f-hud);font-size:24px;background:var(--night);z-index:50}
+#hotbar{position:absolute;left:50%;bottom:calc(50px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;gap:6px}
+#hotbar .slot{width:62px;height:56px;background:rgba(14,19,28,.82);border:1px solid var(--line);display:grid;place-items:center;position:relative;font-size:26px;line-height:1}
+#hotbar .slot b{position:absolute;top:2px;left:5px;font-weight:normal;font-size:15px;color:var(--dim)}
+#hotbar .slot.on{border-color:var(--amber);box-shadow:0 0 0 1px var(--amber) inset}
+#hotbar .slot.lit::after{content:'';position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--amber)}
+#itemName{position:absolute;left:50%;bottom:calc(112px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);font-size:20px;color:var(--text);white-space:nowrap}
+.frame4{position:absolute;inset:12%;pointer-events:none}
+.frame4 i{position:absolute;width:34px;height:34px;border:2px solid rgba(223,230,233,.7)}
+.frame4 i:nth-child(1){top:0;left:0;border-right:0;border-bottom:0}.frame4 i:nth-child(2){top:0;right:0;border-left:0;border-bottom:0}
+.frame4 i:nth-child(3){bottom:0;left:0;border-right:0;border-top:0}.frame4 i:nth-child(4){bottom:0;right:0;border-left:0;border-top:0}
+#scope{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.75) 100%)}
+#scope .rec{position:absolute;top:calc(14% + 8px);left:calc(12% + 10px);font-size:24px;color:#ff5a4a}
+#scope .zoom{position:absolute;bottom:calc(14% + 8px);right:calc(12% + 10px);font-size:24px}
+#scope .ret{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border:1px solid rgba(223,230,233,.6);border-radius:50%}
+#scope .lines{position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(0,0,0,.12) 0 1px,transparent 1px 3px)}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:6;transition:opacity .45s ease-out}
+#flash.on{opacity:.85;transition:none}
+.bag{width:min(820px,100%);display:grid;gap:16px}
+.bag h2{font-family:var(--f-type);font-weight:normal;font-size:40px;margin:0}
+.bag h3{font-family:var(--f-hud);font-weight:normal;font-size:22px;letter-spacing:.14em;color:var(--dim);margin:0;text-transform:uppercase}
+.gear{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.gear button{all:unset;cursor:pointer;background:var(--panel);border:1px solid var(--line);padding:10px 12px;display:grid;gap:4px;font-family:var(--f-hud);font-size:18px;color:var(--dim)}
+.gear button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.gear button.on{border-color:var(--amber)}
+.gear button span{font-size:22px;color:var(--text)}
+.film{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.film figure{margin:0;background:var(--paper);padding:6px 6px 4px;color:var(--paper-ink);font-family:var(--f-type);font-size:14px;transform:rotate(var(--r,0deg))}
+.film img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#111}
+.film figcaption{padding-top:4px}
+.empty{font-family:var(--f-hud);font-size:20px;color:var(--dim);margin:0}
+.vignette{position:fixed;inset:0;pointer-events:none;z-index:4;background:radial-gradient(ellipse at center,transparent 58%,rgba(0,0,0,.5) 100%)}
+#ev{font-size:19px;color:var(--amber);letter-spacing:.06em}
+.paper{width:min(600px,100%);background:var(--paper);color:var(--paper-ink);font-family:var(--f-type);padding:26px 28px 18px;transform:rotate(-.6deg);box-shadow:0 10px 40px rgba(0,0,0,.6);display:grid;gap:12px}
+.paper h2{font-weight:normal;font-size:30px;margin:0}
+.paper .body{font-size:18px;line-height:1.55;white-space:pre-line}
+.paper canvas{width:auto;max-width:100%;max-height:52vh;height:auto;display:block;margin:0 auto;background:#d8cfb0}
+.paper .close{font-family:var(--f-hud);font-size:19px;color:#6b6250;margin:0}
+.film figure.gary{outline:3px solid var(--amber)}
+#grade{position:fixed;inset:0;pointer-events:none;z-index:3}
+#gradeWarm{position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(255,170,90,.10),rgba(255,120,50,.22));mix-blend-mode:soft-light;opacity:0;transition:opacity .2s}
+#gradeCold{position:absolute;inset:0;background:rgba(70,100,150,.22);mix-blend-mode:multiply;opacity:0;transition:opacity .2s}
+#frost{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(200,225,255,.35) 80%,rgba(230,242,255,.7) 100%);opacity:0}
+#warm{font-size:19px;letter-spacing:.06em;color:var(--dim)}
+#warm.cold{color:#9fd0ff}
+#goal{font-size:18px;color:var(--teal);letter-spacing:.04em;max-width:min(560px,70vw)}
+#players{position:absolute;top:calc(14px + env(safe-area-inset-top,0px));right:max(16px,env(safe-area-inset-right,0px));text-align:right;font-size:18px;display:grid;gap:2px}
+#players .pl{display:flex;gap:6px;justify-content:flex-end;align-items:center}
+#players .dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+#vanDir{position:absolute;left:50%;top:calc(14px + env(safe-area-inset-top,0px));transform:translateX(-50%);font-size:20px;color:#ffcf8a;display:flex;gap:8px;align-items:center}
+#vanDir i{font-style:normal;display:inline-block}
+.goals{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-family:var(--f-hud);font-size:20px}
+.goals li.done{color:var(--dim);text-decoration:line-through}
+.goals li::before{content:'☐ ';color:var(--amber)}
+.goals li.done::before{content:'☑ '}
+#fear{position:fixed;inset:0;pointer-events:none;z-index:3;background:radial-gradient(ellipse at center,transparent 35%,rgba(0,0,0,.85) 100%);opacity:0}
+#lensView{position:absolute;inset:0;pointer-events:none;opacity:0}
+#lensView .win{position:absolute;inset:7% 9%;border-radius:22px;box-shadow:0 0 0 200vmax rgba(6,7,9,.94), inset 0 0 60px rgba(0,0,0,.6);border:2px solid rgba(223,230,233,.18)}
+#lensView .grid{position:absolute;inset:7% 9%;border-radius:22px;background:linear-gradient(90deg,transparent 33.2%,rgba(255,255,255,.08) 33.3%,transparent 33.5%,transparent 66.5%,rgba(255,255,255,.08) 66.6%,transparent 66.8%),linear-gradient(0deg,transparent 33.2%,rgba(255,255,255,.08) 33.3%,transparent 33.5%,transparent 66.5%,rgba(255,255,255,.08) 66.6%,transparent 66.8%)}
+#lensView .focus{position:absolute;left:50%;top:50%;width:90px;height:64px;margin:-32px 0 0 -45px;border:2px solid rgba(127,209,199,.8);border-radius:4px}
+#lensView .rec{position:absolute;top:calc(7% + 12px);left:calc(9% + 16px);font-size:22px;color:#ff5a4a}
+#lensView .info{position:absolute;bottom:calc(7% + 12px);left:calc(9% + 16px);font-size:20px;color:var(--text)}
+#lensView .zoom{position:absolute;bottom:calc(7% + 12px);right:calc(9% + 16px);font-size:22px;color:var(--amber)}
+#lensView .bat{position:absolute;top:calc(7% + 12px);right:calc(9% + 16px);font-size:20px;color:var(--text)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<canvas id="game" tabindex="0"></canvas>
+<div id="fear"></div>
+<div id="grade"><div id="gradeWarm"></div><div id="gradeCold"></div><div id="frost"></div></div>
+<div class="vignette"></div>
+
+<div class="hud" id="hud" hidden>
+  <div class="tl"><div id="mode">ON FOOT</div><div id="where">Outside the van</div><div id="ev"></div><div id="warm"></div><div id="goal"></div></div>
+  <div id="players"></div>
+  <div id="vanDir" hidden><i>▲</i><span id="vanDirTxt"></span></div>
+  <div id="cross"></div>
+  <div id="prompt"></div>
+  <div id="toast"></div>
+  <div class="bl" id="hint"></div>
+  <div id="scope" hidden><div class="lines"></div><div class="frame4"><i></i><i></i><i></i><i></i></div><div class="ret"></div><div class="rec">● REC · ROOF CAM</div><div class="zoom" id="zoomTxt">1.0x</div></div>
+  <div class="frame4" id="finder" hidden><i></i><i></i><i></i><i></i></div>
+  <div id="lensView"><div class="win"></div><div class="grid"></div><div class="focus"></div><div class="rec">● REC</div><div class="bat">▮▮▮▯ · ISO 3200</div><div class="info">Click · snap   Wheel · zoom   Right-click / Q · lower</div><div class="zoom" id="lensZoom">1.0x</div></div>
+  <div id="itemName"></div>
+  <div id="hotbar"></div>
+  <div class="br" id="speedBox" hidden><div id="speed">0<small>MPH</small></div><div id="gear">D</div></div>
+</div>
+
+<div class="screen" id="title">
+  <div class="card">
+    <div class="kicker">Pine Hollow · population 12 (11?)</div>
+    <h1 class="logo">Van <span>Helsing</span></h1>
+    <button class="btn" id="startBtn">Walk to the van</button>
+    <dl class="keys">
+      <dt class="h">ON FOOT</dt>
+      <dt>WASD · Mouse</dt><dd>walk and look · Shift to run</dd>
+      <dt>E</dt><dd>open doors, sit in the driver seat</dd>
+      <dt>F</dt><dd>van interior lights</dd>
+      <dt>1–4 · Wheel</dt><dd>pick gear: flashlight, camera, cryptometer, trail cams</dd>
+      <dt>Click · R</dt><dd>use it (light on, take a photo…)</dd>
+      <dt>Right-click · Q</dt><dd>with the camera: lift it to your eye and look through it (wheel zooms)</dd>
+      <dt>I · Tab</dt><dd>open the bag and look at your photos</dd>
+      <dt>Town</dt><dd>you start in Pine Hollow. Grab coffee at the diner, read the notice board, answer the payphone if it rings.</dd>
+      <dt>Look + E</dt><dd>almost everything in the van does something: fridge, coffee, couch, TVs, case files, map…</dd>
+      <dt class="h">GARY</dt>
+      <dt>Somewhere out there</dt><dd>a tall mossy thing lives in these woods. Photograph it. It hates flashlights, headlights and getting too close. The cryptometer beeps when it's near; set up your trail cams (gear 4) and they catch it on their own: go back and pull the cards.</dd>
+      <dt>Rick's list</dt><dd>the goal in the top left tells you what to do next: photograph all four kinds of monster, pull the trail cam cards, find Gary's socks. It's cold out there, so come back to the warm van to thaw.</dd>
+      <dt class="h">WITH FRIENDS</dt>
+      <dt>Same link</dt><dd>anyone who opens this page with you shows up in the woods. One drives, the rest ride shotgun or hang out in the back.</dd>
+      <dt class="h">ROOF</dt>
+      <dt>E at the ladder</dt><dd>climb up (back right corner) · walk to the roof camera and press E to take control</dd>
+      <dt>Wheel · N</dt><dd>zoom · night vision (click takes a photo)</dd>
+      <dt class="h">DRIVING</dt>
+      <dt>W / S</dt><dd>gas · brake and reverse</dd>
+      <dt>A / D</dt><dd>steer</dd>
+      <dt>Space</dt><dd>handbrake</dd>
+      <dt>L · H</dt><dd>headlights · horn</dd>
+      <dt>E</dt><dd>get out of the seat (you stay inside the van)</dd>
+    </dl>
+  </div>
+</div>
+
+<div id="flash"></div>
+
+<div class="screen" id="inv" hidden>
+  <div class="bag">
+    <h2>The bag</h2>
+    <h3>Rick's list</h3>
+    <ul class="goals" id="goalList"></ul>
+    <h3>Bestiary</h3>
+    <div class="gear" id="beastList"></div>
+    <h3>Gear · click one to hold it</h3>
+    <div class="gear" id="gearList"></div>
+    <h3 id="filmTitle">Film roll</h3>
+    <div class="film" id="filmList"></div>
+    <button class="btn" id="invClose">Back to it</button>
+  </div>
+</div>
+
+<div class="screen" id="note" hidden>
+  <div class="paper"><h2 id="noteTitle"></h2><div class="body" id="noteBody"></div><p class="close">E or click to put it down</p></div>
+</div>
+
+<div class="screen" id="pause" hidden>
+  <div class="pause"><h2>Paused</h2><p>Click to keep going</p></div>
+</div>
+
+<div id="err" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="models/truck.js"></script>
+<script src="models/creatures.js"></script>
+<script src="models/items.js"></script>
+<script>
+window.addEventListener('error', e => {
+  const el = document.getElementById('err');
+  el.hidden = false; el.textContent = 'Something broke: ' + (e.message || 'unknown error') + '. Reload to try again.';
+});
+(() => {
+'use strict';
+const $ = s => document.querySelector(s);
+const rand = (a,b) => a + Math.random()*(b-a);
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
+const TAU = Math.PI*2;
+if (!window.THREE) { const e = $('#err'); e.hidden = false; e.textContent = "The 3D engine didn't load. Check your connection and reload."; return; }
+
+/* ---------------- renderer ---------------- */
+const canvas = $('#game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias:true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+renderer.setSize(innerWidth, innerHeight, false);
+const SKY = 0x0a1120;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(SKY);
+scene.fog = new THREE.FogExp2(SKY, 0.042);   // thick, cold fog
+const camera = new THREE.PerspectiveCamera(72, innerWidth/innerHeight, 0.05, 600);
+camera.rotation.order = 'YXZ';
+scene.add(camera);
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); });
+
+const lam = (color, extra={}) => new THREE.MeshLambertMaterial(Object.assign({ color }, extra));
+const basic = (color, extra={}) => new THREE.MeshBasicMaterial(Object.assign({ color }, extra));
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  return { tex:t, canvas:c, ctx:c.getContext('2d') };
+}
+
+/* ---------------- models made in Blender (models/creatures.js, from blender/make_creatures.py) ---------------- */
+const CM = window.CREATURE_MODELS || { materials: {}, models: {} };
+if (window.ITEM_MODELS) { Object.assign(CM.materials, window.ITEM_MODELS.materials); Object.assign(CM.models, window.ITEM_MODELS.models); }   // your flashlight, camera and cryptometer
+const cmMats = {};
+function cmMat(name) {
+  if (!cmMats[name]) {
+    const d = CM.materials[name] || { c: '#888888', e: 0 };
+    const side = /wing|tent|ir|mothdark/.test(name) ? THREE.DoubleSide : THREE.FrontSide;
+    cmMats[name] = d.e ? new THREE.MeshBasicMaterial({ color: new THREE.Color(d.c), side }) : new THREE.MeshLambertMaterial({ color: new THREE.Color(d.c), side });
+  }
+  return cmMats[name];
+}
+function cmGeo(part) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(part.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(part.n, 3)); g.setIndex(part.i);
+  return g;
+}
+// a model with its moving parts as separate groups (nodes), e.g. legs, wings, jaw
+function buildModel(name, override) {
+  const M = CM.models[name], root = new THREE.Group(), nodes = {};
+  if (!M) return { root, nodes, anchors: {} };
+  for (const n of M.nodes) {
+    const g = new THREE.Group(); g.position.set(n.pos[0], n.pos[1], n.pos[2]); nodes[n.name] = g;
+    for (const mn in n.parts) { const mesh = new THREE.Mesh(cmGeo(n.parts[mn]), (override && override(mn)) || cmMat(mn)); g.add(mesh); }
+  }
+  for (const n of M.nodes) (n.parent && nodes[n.parent] ? nodes[n.parent] : root).add(nodes[n.name]);
+  return { root, nodes, anchors: M.anchors || {} };
+}
+// the whole model squashed into one geometry per material (for drawing hundreds of trees at once)
+function bakedParts(name) {
+  const M = CM.models[name]; if (!M) return [];
+  const by = {}, off = {}, acc = {};
+  for (const n of M.nodes) by[n.name] = n;
+  const getOff = n => off[n.name] || (off[n.name] = (() => { const p = n.parent && by[n.parent] ? getOff(by[n.parent]) : [0, 0, 0]; return [p[0] + n.pos[0], p[1] + n.pos[1], p[2] + n.pos[2]]; })());
+  for (const n of M.nodes) {
+    const o = getOff(n);
+    for (const mn in n.parts) {
+      const part = n.parts[mn], A = acc[mn] || (acc[mn] = { p: [], n: [], i: [] }), base = A.p.length/3;
+      for (let k = 0; k < part.p.length; k += 3) A.p.push(part.p[k] + o[0], part.p[k+1] + o[1], part.p[k+2] + o[2]);
+      for (let k = 0; k < part.n.length; k++) A.n.push(part.n[k]);
+      for (let k = 0; k < part.i.length; k++) A.i.push(part.i[k] + base);
+    }
+  }
+  return Object.keys(acc).map(mn => ({ mat: mn, geo: cmGeo(acc[mn]), A: acc[mn] }));
+}
+function modelBounds(name) {
+  const b = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9, y1: -1e9 };
+  for (const { A } of bakedParts(name)) for (let k = 0; k < A.p.length; k += 3) { b.x0 = Math.min(b.x0, A.p[k]); b.x1 = Math.max(b.x1, A.p[k]); b.z0 = Math.min(b.z0, A.p[k+2]); b.z1 = Math.max(b.z1, A.p[k+2]); b.y1 = Math.max(b.y1, A.p[k+1]); }
+  return b;
+}
+// many copies of a model; tint(mat) may return a colour function for per-copy colour variation
+function instanced(name, list, tint) {
+  for (const { mat, geo } of bakedParts(name)) {
+    const tf = tint && tint(mat);
+    const im = new THREE.InstancedMesh(geo, tf ? new THREE.MeshLambertMaterial({ color: 0xffffff }) : cmMat(mat), list.length);
+    list.forEach((it, i) => { im.setMatrixAt(i, it.m); if (tf) im.setColorAt(i, tf(it, i)); });
+    scene.add(im);
+  }
+}
+
+const hemi = new THREE.HemisphereLight(0x4f6488, 0x0f1318, 0.6); scene.add(hemi);
+const moonL = new THREE.DirectionalLight(0x9fb4e0, 0.42); moonL.position.set(-60, 90, -40); scene.add(moonL);
+scene.fog.color.setHex(0x161f2c);
+// sky: a gradient dome with a soft glow around the moon
+{
+  const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false,
+    uniforms: { top: { value: new THREE.Color(0x02050b) }, mid: { value: new THREE.Color(0x0a1322) }, hor: { value: new THREE.Color(0x161f2c) }, moonDir: { value: V(-150, 140, -300).normalize() } },
+    vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 moonDir; varying vec3 vDir; void main(){ float h = max(vDir.y, 0.0); vec3 c = mix(hor, mid, smoothstep(0.0, 0.2, h)); c = mix(c, top, smoothstep(0.2, 0.85, h)); float m = max(dot(normalize(vDir), moonDir), 0.0); c += vec3(0.18,0.2,0.26)*pow(m, 40.0) + vec3(0.05,0.06,0.09)*pow(m, 5.0); gl_FragColor = vec4(c, 1.0); }' });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(540, 32, 16), m); sky.renderOrder = -10; sky.frustumCulled = false; scene.add(sky);
+  const moon = new THREE.Mesh(new THREE.SphereGeometry(9, 20, 14), basic(0xf1ecdc, { fog:false }));
+  moon.position.set(-150, 140, -300); scene.add(moon);
+  const pts = [];
+  for (let i=0;i<1200;i++){ const a=Math.random()*TAU, y=rand(0.06,1), r=Math.sqrt(1-y*y); pts.push(Math.cos(a)*r*480, y*480, Math.sin(a)*r*480); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color:0xcfd8ff, size:1.4, sizeAttenuation:false, fog:false })));
+  const big = [];
+  for (let i=0;i<140;i++){ const a=Math.random()*TAU, y=rand(0.15,1), r=Math.sqrt(1-y*y); big.push(Math.cos(a)*r*470, y*470, Math.sin(a)*r*470); }
+  const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.Float32BufferAttribute(big, 3));
+  var twinkle = new THREE.PointsMaterial({ color:0xffffff, size:2.4, sizeAttenuation:false, fog:false, transparent:true });
+  scene.add(new THREE.Points(g2, twinkle));
+  // far-off ridges, as dark silhouettes against the sky
+  for (const [r, base, amp, col] of [[430, 34, 1, 0x0c1526], [370, 18, 0.7, 0x070d18]]) {
+    const pos = [], idx = [], N = 200;
+    for (let i = 0; i <= N; i++) { const a = i/N*TAU; const h = base + amp*(22*Math.sin(a*3 + r) + 13*Math.sin(a*7 + 2) + 7*Math.sin(a*17 + r*0.1)); pos.push(Math.cos(a)*r, -4, Math.sin(a)*r, Math.cos(a)*r, Math.max(6, h), Math.sin(a)*r); }
+    for (let i = 0; i < N; i++) { const k = i*2; idx.push(k, k+1, k+2, k+1, k+3, k+2); }
+    const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); rg.setIndex(idx);
+    const ridge = new THREE.Mesh(rg, basic(col, { side:THREE.DoubleSide })); ridge.renderOrder = -9; scene.add(ridge);
+  }
+}
+
+/* ---------------- world ---------------- */
+const RING_R = 74, RING_W = 9, WORLD_R = 240;
+const TOWN = { x0: -30, x1: 42, z0: -22, z1: 24 };
+const inTown = (x, z) => x > TOWN.x0 && x < TOWN.x1 && z > TOWN.z0 && z < TOWN.z1;
+function onRoad(x, z) { return Math.abs(Math.hypot(x, z) - RING_R) < RING_W/2 || (Math.abs(z) < 3.5 && Math.abs(x) < RING_R) || inTown(x, z); }
+// special spots that stay clear of trees
+const CAMP = { x: Math.cos(2.5)*(RING_R + 17), z: Math.sin(2.5)*(RING_R + 17) };
+const LAKE = { x: Math.cos(4.1)*128, z: Math.sin(4.1)*128, r: 15 };
+const inLake = (x, z) => Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 2;
+const SIGNS = [
+  { x: RING_R + 6.5, z: -12, face: -Math.PI/2, kind: 'town' },
+  { x: RING_R - 6.5, z: 16, face: Math.PI/2, kind: 'gary' },
+  { x: CAMP.x + 5, z: CAMP.z + 3, face: 0, kind: 'camp' },
+];
+// landmarks out in the woods
+const LANDMARKS = [
+  { model: 'cabin', a: 1.0, r: 150, clear: 12, label: 'old cabin' },
+  { model: 'radiotower', a: 5.6, r: 185, clear: 9, label: 'radio tower' },
+  { model: 'lookout', a: 3.05, r: 160, clear: 10, label: 'fire lookout' },
+  { model: 'oldcar', a: 3.85, r: RING_R + 9, clear: 6, label: 'abandoned car' },
+  { model: 'graveyard', a: 0.25, r: 125, clear: 11, label: 'graveyard' },
+  { model: 'mine', a: 5.05, r: 205, clear: 14, label: 'old mine' },
+].map(L => Object.assign(L, { x: Math.cos(L.a)*L.r, z: Math.sin(L.a)*L.r }));
+const clearSpots = [{ x: 6, z: 0, r: 44 }, ...LANDMARKS.map(L => ({ x: L.x, z: L.z, r: L.clear })), { x: CAMP.x, z: CAMP.z, r: 8 }, { x: LAKE.x, z: LAKE.z, r: LAKE.r + 4 }, ...SIGNS.map(g => ({ x: g.x, z: g.z, r: 2.5 }))];
+const isClear = (x, z) => clearSpots.every(c => Math.hypot(x - c.x, z - c.z) > c.r);
+{
+  const grass = canvasTex(256, 256, (g,w,h) => {
+    g.fillStyle = '#1b2515'; g.fillRect(0,0,w,h);
+    for (let i=0;i<40;i++){ g.fillStyle = i%2 ? 'rgba(40,52,26,.5)' : 'rgba(16,22,12,.5)'; g.beginPath(); g.arc(Math.random()*w, Math.random()*h, rand(10,40), 0, TAU); g.fill(); }
+    const cols = ['#243019','#151d10','#2a2a18','#1f2c1a','#30361e'];
+    for (let i=0;i<2600;i++){ g.fillStyle = cols[i%5]; g.fillRect(Math.random()*w, Math.random()*h, rand(1,3), rand(1,5)); }
+  }).tex;
+  grass.wrapS = grass.wrapT = THREE.RepeatWrapping; grass.repeat.set(110, 110);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), lam(0xffffff, { map:grass }));
+  ground.rotation.x = -Math.PI/2; scene.add(ground);
+  const dirt = canvasTex(128, 128, (g,w,h) => {
+    g.fillStyle = '#4a3d2c'; g.fillRect(0,0,w,h);
+    for (let i=0;i<900;i++){ g.fillStyle = ['#5a4a35','#3b3022','#615240'][i%3]; g.fillRect(Math.random()*w, Math.random()*h, rand(1,3), rand(1,3)); }
+    g.fillStyle = 'rgba(30,24,16,.5)'; g.fillRect(0, h*0.3, w, 6); g.fillRect(0, h*0.68, w, 6);   // tyre ruts
+  }).tex;
+  dirt.wrapS = dirt.wrapT = THREE.RepeatWrapping; dirt.repeat.set(40, 2);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(RING_R - RING_W/2, RING_R + RING_W/2, 120, 1), lam(0xffffff, { map:dirt }));
+  ring.rotation.x = -Math.PI/2; ring.position.y = 0.01; scene.add(ring);
+  const d2 = dirt.clone(); d2.needsUpdate = true; d2.repeat.set(30, 1);
+  const cross = new THREE.Mesh(new THREE.PlaneGeometry(RING_R*2, 7), lam(0xffffff, { map:d2 }));
+  cross.rotation.x = -Math.PI/2; cross.position.y = 0.012; scene.add(cross);
+}
+const trees = [];
+{
+  let guard = 0;
+  while (trees.length < 680 && guard++ < 40000) {
+    const a = Math.random()*TAU, r = Math.sqrt(Math.random())*(WORLD_R - 5);
+    const x = Math.cos(a)*r, z = Math.sin(a)*r;
+    if (Math.abs(Math.hypot(x,z) - RING_R) < RING_W/2 + 5) continue;
+    if (Math.abs(z) < 8 && Math.abs(x) < RING_R) continue;
+    if (!isClear(x, z)) continue;
+    let ok = true;
+    for (const t of trees) { const dx=t.x-x, dz=t.z-z; if (dx*dx+dz*dz < 10) { ok=false; break; } }
+    if (!ok) continue;
+    const s = rand(0.8, 1.6);
+    trees.push({ x, z, s, r: 0.34*s + 0.06, rot: Math.random()*TAU, dead: Math.random() < 0.06 });
+  }
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = V(), sc = V(), col = new THREE.Color();
+  trees.forEach(t => {
+    t.kind = t.dead ? 'deadtree' : (Math.random() < 0.45 ? 'pine_tall' : 'pine');
+    q.setFromAxisAngle(V(0,1,0), t.rot); p.set(t.x, 0, t.z); const k = 0.85*t.s; sc.set(k, k*rand(0.9, 1.2), k); m.compose(p, q, sc); t.m = m.clone();
+  });
+  for (const kind of ['pine', 'pine_tall', 'deadtree'])
+    instanced(kind, trees.filter(t => t.kind === kind), mat => mat === 'needles' ? () => col.setHSL(rand(0.28, 0.4), rand(0.25, 0.45), rand(0.07, 0.13)).clone() : null);
+  const rocks = [];
+  while (rocks.length < 140) { const a = Math.random()*TAU, r = rand(10, WORLD_R - 10); const x = Math.cos(a)*r, z = Math.sin(a)*r; if (onRoad(x, z) || !isClear(x, z)) continue; const s = rand(0.6, 1.8); q.setFromAxisAngle(V(0,1,0), Math.random()*TAU); m.compose(V(x, 0, z), q, V(s, s*0.8, s)); rocks.push({ m: m.clone() }); }
+  instanced('rock', rocks, mat => () => col.setHSL(0.6, 0.05, rand(0.2, 0.3)).clone());
+  const bushes = [];
+  while (bushes.length < 320) { const a = Math.random()*TAU, r = rand(8, WORLD_R - 6); const x = Math.cos(a)*r, z = Math.sin(a)*r; if (onRoad(x, z) || !isClear(x, z)) continue; const s = rand(0.6, 1.4); q.setFromAxisAngle(V(0,1,0), Math.random()*TAU); m.compose(V(x, 0, z), q, V(s, s*rand(0.7, 1.1), s)); bushes.push({ m: m.clone() }); }
+  instanced('bush', bushes, mat => () => col.setHSL(rand(0.24, 0.36), rand(0.3, 0.5), rand(0.07, 0.12)).clone());
+  const tuftT = canvasTex(64, 64, (g,w,h) => { g.clearRect(0,0,w,h); for (let i=0;i<22;i++){ const x=rand(6,58); g.strokeStyle = `hsl(${rand(80,110)},${rand(25,45)}%,${rand(30,48)}%)`; g.lineWidth = rand(1.5,3); g.beginPath(); g.moveTo(x, h); g.quadraticCurveTo(x + rand(-6,6), h*0.5, x + rand(-14,14), rand(4,30)); g.stroke(); } }).tex;
+  const tuftM = new THREE.MeshLambertMaterial({ map:tuftT, alphaTest:0.4, side:THREE.DoubleSide, color:0x8aa070 });
+  const tuftA = new THREE.PlaneGeometry(0.8, 0.55); tuftA.translate(0, 0.27, 0);
+  const tuftB = tuftA.clone(); tuftB.rotateY(Math.PI/2);
+  const N = 4500, ta = new THREE.InstancedMesh(tuftA, tuftM, N), tb = new THREE.InstancedMesh(tuftB, tuftM, N);
+  for (let i=0;i<N;i++){ const a=Math.random()*TAU, r=Math.sqrt(Math.random())*(WORLD_R-4); const x=Math.cos(a)*r, z=Math.sin(a)*r; if (onRoad(x,z) || inLake(x,z)) { i--; continue; } const s=rand(0.6,1.4); q.setFromAxisAngle(V(0,1,0),Math.random()*TAU); p.set(x,0,z); sc.set(s,s*rand(0.8,1.3),s); m.compose(p,q,sc); ta.setMatrixAt(i,m); tb.setMatrixAt(i,m); col.setHSL(rand(0.2,0.3), 0.3, rand(0.35,0.6)); ta.setColorAt(i,col); tb.setColorAt(i,col); }
+  scene.add(ta, tb);
+  const logG = new THREE.CylinderGeometry(0.28, 0.32, 4, 8); logG.rotateZ(Math.PI/2);
+  for (let i=0;i<26;i++){ const a=Math.random()*TAU, r=rand(12,WORLD_R-10); const x=Math.cos(a)*r, z=Math.sin(a)*r; if (onRoad(x,z) || !isClear(x,z)) { i--; continue; } const l = new THREE.Mesh(logG, lam(0x3a2a1c)); l.position.set(x, 0.28, z); l.rotation.y = Math.random()*TAU; l.scale.setScalar(rand(0.7, 1.3)); scene.add(l); }
+}
+// a still black lake in the woods (something lives in it)
+{
+  const water = new THREE.Mesh(new THREE.CircleGeometry(LAKE.r, 48), new THREE.MeshPhongMaterial({ color:0x07121c, specular:0x8899bb, shininess:90 }));
+  water.rotation.x = -Math.PI/2; water.position.set(LAKE.x, 0.03, LAKE.z); scene.add(water);
+  const shore = new THREE.Mesh(new THREE.RingGeometry(LAKE.r, LAKE.r + 2.2, 48), lam(0x2a241b));
+  shore.rotation.x = -Math.PI/2; shore.position.set(LAKE.x, 0.025, LAKE.z); scene.add(shore);
+  const reedG = new THREE.CylinderGeometry(0.01, 0.02, 1.3, 4); reedG.translate(0, 0.65, 0);
+  const reeds = new THREE.InstancedMesh(reedG, lam(0x4a5a2a), 260), m = new THREE.Matrix4(), q = new THREE.Quaternion();
+  for (let i = 0; i < 260; i++) { const a = Math.random()*TAU, r = LAKE.r + rand(-1.2, 1.8); q.setFromEuler(new THREE.Euler(rand(-0.2, 0.2), 0, rand(-0.2, 0.2))); m.compose(V(LAKE.x + Math.cos(a)*r, 0, LAKE.z + Math.sin(a)*r), q, V(1, rand(0.6, 1.3), 1)); reeds.setMatrixAt(i, m); }
+  scene.add(reeds);
+}
+// a campsite somebody left in a hurry
+const camp = { lit: false };
+{
+  const g = new THREE.Group(); g.position.set(CAMP.x, 0, CAMP.z); g.rotation.y = rand(0, TAU); scene.add(g);
+  const tent = buildModel('tent').root; tent.position.set(-2.2, 0, 0); tent.rotation.y = Math.PI/2; g.add(tent);
+  const fire = buildModel('campfire'); g.add(fire.root);
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.8, 7), basic(0xff8a2a, { transparent:true, opacity:0.85 })); flame.position.y = 0.45; flame.visible = false; g.add(flame);
+  const fireL = new THREE.PointLight(0xff8a3a, 0, 14, 1.6); fireL.position.y = 0.9; g.add(fireL);
+  const cooler = buildModel('cooler').root; cooler.position.set(1.4, 0, -0.9); cooler.rotation.y = 0.4; g.add(cooler);
+  const chair = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 0.5), lam(0x7a3b2e)); chair.position.set(1.2, 0.42, 0.9); chair.rotation.set(0.15, 0.6, 1.2); g.add(chair);
+  Object.assign(camp, { g, flame, fireL, tentPos: () => g.localToWorld(V(-2.2, 0.8, 0)), firePos: () => g.localToWorld(V(0, 0.3, 0)) });
+  trees.push({ x: CAMP.x + Math.cos(g.rotation.y)*-2.2, z: CAMP.z - Math.sin(g.rotation.y)*-2.2, s: 1, r: 1.3, rot: 0, prop: true });
+}
+// road signs
+for (const sg of SIGNS) {
+  const g = new THREE.Group(); g.position.set(sg.x, 0, sg.z); g.rotation.y = sg.face; scene.add(g);
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 6), lam(0x5a4a3a)); post.position.y = 1.1; g.add(post);
+  const t = canvasTex(256, 160, (c, w, h) => {
+    if (sg.kind === 'gary') {
+      c.fillStyle = '#e7b923'; c.save(); c.translate(w/2, h/2); c.rotate(Math.PI/4); c.fillRect(-56, -56, 112, 112); c.strokeStyle = '#1b1b1b'; c.lineWidth = 6; c.strokeRect(-50, -50, 100, 100); c.restore();
+      c.fillStyle = '#1b1b1b'; c.fillRect(w/2 - 6, 50, 12, 46); c.beginPath(); c.arc(w/2, 44, 9, 0, TAU); c.fill(); c.fillRect(w/2 - 16, 60, 32, 6); c.fillRect(w/2 - 9, 96, 5, 22); c.fillRect(w/2 + 4, 96, 5, 22);
+      c.fillRect(w/2 - 9, 28, 3, 10); c.fillRect(w/2 + 6, 28, 3, 10);
+    } else {
+      c.fillStyle = sg.kind === 'camp' ? '#7a2a1e' : '#2f5a3a'; c.fillRect(0, 0, w, h); c.strokeStyle = '#e9dfc4'; c.lineWidth = 5; c.strokeRect(8, 8, w - 16, h - 16);
+      c.fillStyle = '#e9dfc4'; c.textAlign = 'center'; c.font = "30px 'Special Elite', Georgia, serif";
+      const lines = sg.kind === 'camp' ? ['NO CAMPING', 'seriously'] : ['PINE HOLLOW', 'POP. 12 (11?)'];
+      c.fillText(lines[0], w/2, 72); c.font = "22px 'Special Elite', Georgia, serif"; c.fillText(lines[1], w/2, 112);
+    }
+  });
+  const mat = lam(0xffffff, { map:t.tex, transparent: sg.kind === 'gary', alphaTest: 0.1, side:THREE.DoubleSide });
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.875), mat); board.position.y = 2.0; g.add(board);
+  if (sg.kind !== 'gary') { const back = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.875), lam(0x3a3a3a)); back.position.set(0, 2.0, -0.01); back.rotation.y = Math.PI; g.add(back); }
+  trees.push({ x: sg.x, z: sg.z, s: 0.3, r: 0.12, rot: 0, prop: true });
+  sg.pos = () => g.localToWorld(V(0, 2.0, 0));
+}
+// Pine Hollow: the town you start in. Plus the landmarks out in the woods
+const BLD = [];        // solid footprints (world space) for you and the van to bump into
+const TOWN_LIGHTS = [];
+function signTexture(text, w, h) {
+  const [l1, l2] = text.split('|'), W = 512, H = Math.max(64, Math.round(512*h/w));
+  return canvasTex(W, H, (g) => {
+    g.fillStyle = '#2a2520'; g.fillRect(0, 0, W, H); g.strokeStyle = '#e9dfc4'; g.lineWidth = 6; g.strokeRect(6, 6, W - 12, H - 12);
+    g.fillStyle = '#f2d9a0'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = Math.round(H*(l2 ? 0.42 : 0.6)) + "px 'Special Elite', Georgia, serif"; g.fillText(l1, W/2, l2 ? H*0.38 : H/2);
+    if (l2) { g.font = Math.round(H*0.2) + "px 'Special Elite', Georgia, serif"; g.fillStyle = '#d8cfb8'; g.fillText(l2, W/2, H*0.76); }
+  }).tex;
+}
+const signTexs = [];
+function place(name, x, z, rot, opts = {}) {
+  const M = buildModel(name); M.root.position.set(x, 0, z); M.root.rotation.y = rot; scene.add(M.root);
+  for (const key in M.anchors) for (const a of M.anchors[key]) {
+    if (key.startsWith('sign:')) {
+      const tex = signTexture(key.slice(5), a.w, a.h); signTexs.push(tex);
+      const pl = new THREE.Mesh(new THREE.PlaneGeometry(a.w, a.h), new THREE.MeshBasicMaterial({ map: tex, color: 0xd9cdb5 }));
+      pl.position.set(a.pos[0], a.pos[1], a.pos[2] + 0.02); M.root.add(pl);
+    } else if (key === 'light' && opts.light !== false) {
+      const L = new THREE.PointLight(0xffb366, 1.1, 16, 1.5); L.position.set(...a.pos); M.root.add(L); TOWN_LIGHTS.push(L);
+    } else if (key === 'redlight') {
+      const r = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 6), basic(0xff2010)); r.position.set(...a.pos); M.root.add(r); (window.__redLights = window.__redLights || []).push(r);
+    }
+  }
+  if (opts.solid !== false) {
+    const b = modelBounds(name), c = Math.cos(rot), s2 = Math.sin(rot);
+    const pts = [[b.x0, b.z0], [b.x1, b.z0], [b.x0, b.z1], [b.x1, b.z1]].map(([px, pz]) => [x + px*c + pz*s2, z - px*s2 + pz*c]);
+    BLD.push({ x0: Math.min(...pts.map(q => q[0])), x1: Math.max(...pts.map(q => q[0])), z0: Math.min(...pts.map(q => q[1])), z1: Math.max(...pts.map(q => q[1])), name });
+  }
+  return M;
+}
+{
+  // a paved square for the town
+  const pave = new THREE.Mesh(new THREE.PlaneGeometry(TOWN.x1 - TOWN.x0, TOWN.z1 - TOWN.z0), lam(0x24262a));
+  pave.rotation.x = -Math.PI/2; pave.position.set((TOWN.x0 + TOWN.x1)/2, 0.014, (TOWN.z0 + TOWN.z1)/2); scene.add(pave);
+  for (let x = TOWN.x0 + 2; x < TOWN.x1 - 2; x += 4) { const dash = new THREE.Mesh(new THREE.PlaneGeometry(2, 0.15), lam(0xb8a870)); dash.rotation.x = -Math.PI/2; dash.position.set(x, 0.016, 0); scene.add(dash); }
+  // north side faces the street (+z), south side is turned around
+  place('diner', -14, -11, 0); place('gas', 6, -10, 0, { solid: false }); place('store', 26, -12, 0);
+  place('motel', -12, 12.5, Math.PI); place('hq', 9, 13, Math.PI); place('watertower', 28, 16, Math.PI, { solid: false });
+  for (const x of [-22, -4, 16, 34]) { place('streetlamp', x, -5, 0, { light: x === 16 || x === -22, solid: false }); place('streetlamp', x + 9, 5, Math.PI, { light: false, solid: false }); }
+  place('bench', -6, -6, 0, { solid: false }); place('payphone', -3, -6.5, 0); place('noticeboard', 2, -6, 0, { solid: false });
+  // the gas canopy posts and water tower legs are thin: block just the kiosk and pumps
+  BLD.push({ x0: 6 - 2.4, x1: 6 + 2.4, z0: -10 - 0.6, z1: -10 + 0.6, name: 'pumps' }, { x0: 6 - 2.3, x1: 6 + 2.3, z0: -10 - 8.6, z1: -10 - 4.4, name: 'kiosk' });
+  for (const L of LANDMARKS) L.M = place(L.model, L.x, L.z, Math.atan2(-L.x, -L.z), { solid: L.model !== 'graveyard' && L.model !== 'lookout' && L.model !== 'radiotower' });
+  for (const L of LANDMARKS) if (L.model === 'lookout' || L.model === 'radiotower') trees.push({ x: L.x, z: L.z, s: 1, r: L.model === 'lookout' ? 2.6 : 1.8, rot: 0, prop: true });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { /* redraw signs once the typewriter font is in */
+    for (const key of Object.keys(CM.models)) {} });
+}
+// fireflies and low mist
+const MISTS = [];
+const fireflies = (() => {
+  const n = 160, pos = new Float32Array(n*3), colA = new Float32Array(n*3), base = [];
+  for (let i = 0; i < n; i++) base.push({ x: rand(-30, 30), y: rand(0.4, 2.4), z: rand(-30, 30), ph: rand(0, TAU), sp: rand(0.6, 1.6) });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(colA, 3));
+  const pts = new THREE.Points(g, new THREE.PointsMaterial({ size:0.11, vertexColors:true, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false }));
+  pts.frustumCulled = false; scene.add(pts);
+  return { pts, base, pos, colA, g };
+})();
+{
+  const mt = canvasTex(128, 64, (g, w, h) => { const gr = g.createRadialGradient(w/2, h/2, 2, w/2, h/2, w/2); gr.addColorStop(0, 'rgba(170,190,220,.55)'); gr.addColorStop(1, 'rgba(170,190,220,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }).tex;
+  for (let i = 0; i < 170; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map:mt, transparent:true, opacity:rand(0.07, 0.15), depthWrite:false, color:0x9fb0c8 }));
+    const a = Math.random()*TAU, r = rand(6, WORLD_R - 10); sp.position.set(Math.cos(a)*r, rand(0.4, 1.8), Math.sin(a)*r); sp.scale.set(rand(16, 30), rand(3, 6), 1); scene.add(sp);
+    MISTS.push({ sp, vx: rand(-0.4, 0.4), vz: rand(-0.4, 0.4) });
+  }
+}
+/* ---------------- the van ----------------
+   Van-local space: forward is -Z, right is +X, floor at y 0.45.
+   The body comes from your Blender truck (models/truck.js). You get in through the back doors. */
+const ROOT = new THREE.Group(); // position + heading, wheels live here
+scene.add(ROOT);
+const VAN = new THREE.Group();  // the body: rolls, pitches and bounces on its suspension
+ROOT.add(VAN);
+const FLOOR_Y = 0.45;
+const walls = []; // local-space AABBs used for collision {x0,x1,z0,z1,on?}
+
+const wood = canvasTex(128, 128, (g,w,h) => {
+  g.fillStyle = '#6b4a2e'; g.fillRect(0,0,w,h);
+  for (let x=0; x<w; x+=16) { g.fillStyle = x%32 ? '#7a5636' : '#5f4128'; g.fillRect(x,0,15,h); g.fillStyle='#3e2a1a'; g.fillRect(x+15,0,1,h); }
+  g.globalAlpha = .15; for (let i=0;i<60;i++){ g.fillStyle='#2a1b10'; g.fillRect(Math.random()*w, Math.random()*h, 1, rand(6,20)); }
+}).tex;
+wood.wrapS = wood.wrapT = THREE.RepeatWrapping; wood.repeat.set(3, 1);
+const rugT = canvasTex(128, 256, (g,w,h) => {
+  g.fillStyle = '#7a2f2a'; g.fillRect(0,0,w,h);
+  g.strokeStyle = '#d8b56a'; g.lineWidth = 6; g.strokeRect(10,10,w-20,h-20);
+  g.fillStyle = '#d8b56a'; for (let y=40;y<h-30;y+=36){ g.beginPath(); g.moveTo(w/2,y); g.lineTo(w/2+18,y+16); g.lineTo(w/2,y+32); g.lineTo(w/2-18,y+16); g.closePath(); g.fill(); }
+}).tex;
+const floorT = canvasTex(64, 64, (g,w,h) => { g.fillStyle='#3a3a3e'; g.fillRect(0,0,w,h); g.fillStyle='#2e2e32'; for (let y=0;y<h;y+=8) g.fillRect(0,y,w,2); }).tex;
+floorT.wrapS = floorT.wrapT = THREE.RepeatWrapping; floorT.repeat.set(3, 8);
+
+const M = {
+  paint: lam(0x4f7d7a), stripe: lam(0xc9a24a), wood: lam(0xffffff, { map:wood }), ceil: lam(0xcfc3a5),
+  floor: lam(0xffffff, { map:floorT }), dark: lam(0x1e2024), seat: lam(0x6a3f2b), chrome: lam(0x9aa3ad),
+  glass: new THREE.MeshLambertMaterial({ color:0x9fc3d6, transparent:true, opacity:0.18, side:THREE.DoubleSide, depthWrite:false }),
+};
+function box(w, h, d, mat, x, y, z, parent=VAN) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); parent.add(m); return m; }
+
+// ---- the body: your Blender truck (models/truck.js, made by blender/use_truck.py) ----
+const TM = window.TRUCK_MODEL;
+const S = 1.1;                          // Blender metres -> game size (a little roomier inside)
+const HW = TM.size.halfWidth*S;         // outside of the side walls
+const IW = HW - 0.04;                   // inside of the side walls
+const REAR = TM.size.rear*S;            // back end, where the back doors hinge
+const FRONT = TM.size.front*S;          // the nose
+const ROOF = FLOOR_Y + TM.size.height*S;
+const truckMats = {};
+const lavaMat = new THREE.MeshBasicMaterial({ color:0xff6a3a });
+function truckMat(name) {
+  if (name === 'lava') return lavaMat;
+  if (!truckMats[name]) truckMats[name] = name === 'window'
+    ? new THREE.MeshLambertMaterial({ color:0x9fc3d6, transparent:true, opacity:0.2, side:THREE.DoubleSide, depthWrite:false })
+    : new THREE.MeshLambertMaterial({ color:new THREE.Color(TM.materials[name] || '#888888'), side:THREE.DoubleSide });
+  return truckMats[name];
+}
+// your light parts glow: headlights follow L, ceiling lights follow F, tail lights brighten when braking
+const headMat = new THREE.MeshBasicMaterial({ color:0xfff2c0, side:THREE.DoubleSide });
+const domeMat = new THREE.MeshBasicMaterial({ color:0xffe2b0, side:THREE.DoubleSide });
+const tailMat = new THREE.MeshBasicMaterial({ color:0x8a1a12, side:THREE.DoubleSide });
+function addTris(g, arr, mat, name) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, mat); if (name === 'window') m.renderOrder = 2; g.add(m);
+  return m;
+}
+function truckMesh(tris, parent, isDoor = false) {
+  const g = new THREE.Group(); g.scale.setScalar(S); parent.add(g);
+  for (const [name, arr] of Object.entries(tris)) {
+    const key = name.toUpperCase();
+    if (key === 'LIGHT') {             // low ones are headlights, high ones are ceiling lights
+      const head = [], ceil = [];
+      for (let i = 0; i < arr.length; i += 9) ((arr[i+1] + arr[i+4] + arr[i+7])/3 < 1 ? head : ceil).push(...arr.slice(i, i+9));
+      if (head.length) addTris(g, head, headMat);
+      if (ceil.length) addTris(g, ceil, domeMat);
+    } else if (key.startsWith('TAIL')) { // nudge them onto the outside of the door so they show
+      const t = addTris(g, arr, tailMat); if (isDoor) t.position.z = 0.05;
+    } else addTris(g, arr, truckMat(name), name);
+  }
+  return g;
+}
+// your light parts, in van space (for placing the real light sources)
+function lightSpots() {
+  const a = TM.body.LIGHT || [], heads = [], ceils = [];
+  for (let i = 0; i < a.length; i += 9) {
+    const x = (a[i] + a[i+3] + a[i+6])/3*S, y = (a[i+1] + a[i+4] + a[i+7])/3*S + FLOOR_Y, z = (a[i+2] + a[i+5] + a[i+8])/3*S;
+    const list = y < FLOOR_Y + 1 ? heads : ceils;
+    let near = list.find(p => Math.hypot(p.x/p.n - x, p.z/p.n - z) < 0.8);
+    if (!near) list.push(near = { x:0, y:0, z:0, n:0 });
+    near.x += x; near.y += y; near.z += z; near.n++;
+  }
+  const avg = p => ({ x:p.x/p.n, y:p.y/p.n, z:p.z/p.n });
+  return { heads: heads.map(avg), ceils: ceils.map(avg) };
+}
+const LIGHTS = lightSpots();
+// where a part of your model ended up, in van space
+function partBox(name) {
+  const a = TM.body[name]; if (!a) return null;
+  const b = { x0:1e9, x1:-1e9, y0:1e9, y1:-1e9, z0:1e9, z1:-1e9 };
+  for (let i = 0; i < a.length; i += 3) {
+    const x = a[i]*S, y = a[i+1]*S + FLOOR_Y, z = a[i+2]*S;
+    b.x0 = Math.min(b.x0, x); b.x1 = Math.max(b.x1, x); b.y0 = Math.min(b.y0, y); b.y1 = Math.max(b.y1, y); b.z0 = Math.min(b.z0, z); b.z1 = Math.max(b.z1, z);
+  }
+  return b;
+}
+{ const b = truckMesh(TM.body, VAN); b.position.y = FLOOR_Y; }
+const DASHB = partBox('dashboard'), TABLE = partBox('table'), CORK = partBox('cork board'), SCREEN = partBox('dashboard computer');
+const DASH = DASHB ? DASHB.z1 : FRONT + 1.8;   // back face of the dashboard
+const SEAT_Z = DASH + 0.62;                    // middle of the seat cushions
+
+// chassis under the floor, and a proper floor to stand on
+box(2.3, 0.22, (REAR - FRONT) - 0.6, M.dark, 0, 0.32, (REAR + FRONT)/2);
+const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(IW*2 - 0.02, (REAR - 0.09) - DASH), M.floor);
+floorMesh.rotation.x = -Math.PI/2; floorMesh.position.set(0, FLOOR_Y + 0.004, (DASH + REAR - 0.09)/2); VAN.add(floorMesh);
+walls.push(
+  { x0:-HW, x1:HW, z0:FRONT, z1:DASH },           // hood and dashboard
+);
+// side walls, with gaps where the model has a walk-through doorway ("cut side doorway ..." in Blender)
+const OPENINGS = (TM.openings || []).map(o => ({ x0:o.x0*S, x1:o.x1*S, z0:o.z0*S, z1:o.z1*S }));
+for (const [x0, x1] of [[-HW, -IW + 0.02], [IW - 0.02, HW]]) {
+  const gaps = OPENINGS.filter(o => o.x0 < x1 && o.x1 > x0).sort((a, b) => a.z0 - b.z0);
+  let z = FRONT;
+  for (const o of gaps) { if (o.z0 > z) walls.push({ x0, x1, z0:z, z1:o.z0 }); z = Math.max(z, o.z1); }
+  if (z < REAR) walls.push({ x0, x1, z0:z, z1:REAR });
+}
+if (TABLE) walls.push({ x0:TABLE.x0, x1:TABLE.x1, z0:TABLE.z0, z1:TABLE.z1 });
+
+// seats
+for (const sx of [-0.7, 0.7]) {
+  const seat = buildModel('seat').root; seat.position.set(sx, FLOOR_Y, SEAT_Z); VAN.add(seat);
+  walls.push({ x0:sx-0.3, x1:sx+0.3, z0:SEAT_Z - 0.3, z1:SEAT_Z + 0.37 });
+}
+// steering wheel (the wheel part turns)
+const wheelPivot = new THREE.Group(); const DASH_TOP = DASHB ? DASHB.y1 : 1.4;
+wheelPivot.position.set(-0.7, DASH_TOP + 0.03, DASH + 0.24); wheelPivot.rotation.x = -1.05; VAN.add(wheelPivot);
+const SW = buildModel('steeringwheel'); wheelPivot.add(SW.root);
+const steerWheel = SW.nodes.wheel || new THREE.Group();
+// speedometer, on your dashboard computer in front of the driver
+const speedo = canvasTex(128, 64, () => {});
+{
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.13), basic(0xffffff, { map:speedo.tex }));
+  if (SCREEN) {
+    const tilt = Math.atan2(SCREEN.y1 - SCREEN.y0, SCREEN.z1 - SCREEN.z0); // how steeply the panel slopes
+    p.position.set(-0.7, (SCREEN.y0 + SCREEN.y1)/2 + 0.012, (SCREEN.z0 + SCREEN.z1)/2); p.rotation.x = -(Math.PI/2 - tilt);
+  } else { p.position.set(-0.7, 1.5, DASH - 0.05); p.rotation.x = -0.35; }
+  VAN.add(p);
+}
+function drawSpeedo(mph, gear) {
+  const g = speedo.ctx; g.fillStyle = '#0b1210'; g.fillRect(0,0,128,64);
+  g.fillStyle = '#f2c14e'; g.font = '40px monospace'; g.textAlign = 'right'; g.fillText(String(mph), 88, 44);
+  g.font = '14px monospace'; g.fillStyle = '#7fd1c7'; g.textAlign = 'left'; g.fillText('MPH', 92, 44); g.fillText(gear, 96, 20);
+  speedo.tex.needsUpdate = true;
+}
+drawSpeedo(0, 'P');
+// bobblehead (a tiny Gary), on top of the dashboard
+const BOB = buildModel('bobblehead');
+const bobHead = BOB.nodes.head || new THREE.Group();
+BOB.root.position.set(0.55, DASHB ? DASHB.y1 : 1.4, DASH - 0.12); BOB.root.scale.setScalar(1.3); VAN.add(BOB.root);
+// fridge (left rear corner)
+{
+  const z = REAR - 0.42;
+  const fr = buildModel('fridge').root; fr.position.set(-IW + 0.27, FLOOR_Y, z); VAN.add(fr);
+  walls.push({ x0:-IW, x1:-IW + 0.54, z0:z - 0.3, z1:z + 0.3 });
+}
+// live screens: your TV models. They show TV shows, the roof camera and the trail cameras
+const liveScreens = [];
+function makeScreen(part, cw = 256, ch = 144) {
+  const B = partBox(part); if (!B) return null;
+  const thinX = B.x1 - B.x0 < Math.min(B.z1 - B.z0, B.y1 - B.y0);
+  const faceNeg = (B.x0 + B.x1)/2 > 0;
+  const W = thinX ? B.z1 - B.z0 : B.x1 - B.x0, H = B.y1 - B.y0;
+  const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  const tex = new THREE.CanvasTexture(c); tex.minFilter = THREE.LinearFilter;
+  const mat = basic(0xffffff, { map:tex });
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(W*0.98, H*0.97), mat);
+  plane.position.set(faceNeg ? B.x0 - 0.004 : B.x1 + 0.004, (B.y0 + B.y1)/2, (B.z0 + B.z1)/2);
+  plane.rotation.y = faceNeg ? -Math.PI/2 : Math.PI/2; VAN.add(plane); liveScreens.push(plane);
+  // a see-through layer on top for labels like "REC"
+  const oc = document.createElement('canvas'); oc.width = cw; oc.height = ch;
+  const otex = new THREE.CanvasTexture(oc); otex.minFilter = THREE.LinearFilter;
+  const over = new THREE.Mesh(new THREE.PlaneGeometry(W*0.98, H*0.97), basic(0xffffff, { map:otex, transparent:true }));
+  over.position.z = 0.002; plane.add(over); over.visible = false;
+  return { plane, mat, tex, g: c.getContext('2d'), over, otex, og: oc.getContext('2d'), w: cw, h: ch, x: plane.position.x, y: plane.position.y, z: plane.position.z, faceNeg };
+}
+const rtOpts = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat };
+const tvRT = new THREE.WebGLRenderTarget(320, 180, rtOpts), periRT = new THREE.WebGLRenderTarget(256, 144, rtOpts), shotRT = new THREE.WebGLRenderTarget(384, 216, rtOpts);
+const TV_CH = [{ name:'static' }, { name:'Cryptid News 5' }, { name:'trail cam 1', cam:0 }, { name:'trail cam 2', cam:1 }, { name:'trail cam 3', cam:2 }, { name:'trail cam 4', cam:3 }, { name:'roof cam', roof:true }, { name:'off' }];
+let tv = null;
+{
+  const S0 = makeScreen('screen', 192, 112);
+  if (S0) {
+    const glow = new THREE.PointLight(0x9fc0ff, 0.5, 3.2, 2); glow.position.set(S0.x + (S0.faceNeg ? -0.5 : 0.5), S0.y, S0.z); VAN.add(glow);
+    tv = Object.assign(S0, { glow, ch: 0, t: 0, acc: 1 });
+  }
+}
+const periScreen = makeScreen('screen periscope');
+const trackScreen = makeScreen('screen tracker', 256, 160);
+// Cryptid News 5: a real little channel. Segments change every 9 seconds:
+// 0 the anchor desk, 1 a live camera following whatever monster is out, 2 the weather, 3 an ad, 4 viewer photos, 5 an interview
+const HEADLINES = ['GARY SPOTTED NEAR DINER, ORDERS NOTHING', 'MOTH "KEVIN" DENIES BEING A MOTH', 'LAKE THING: "LEAVE ME ALONE"', 'LOCAL VAN STILL PARKED, STILL WEIRD', 'SOCK SHORTAGE HITS PINE HOLLOW', 'PEEPERS: STOP LEAVING THEM MILK', 'RADIO TOWER BROADCASTING "NUMBERS", AGAIN'];
+const photoImgs = new Map();
+function photoImg(url) { if (!photoImgs.has(url)) { const im = new Image(); im.src = url; photoImgs.set(url, im); } return photoImgs.get(url); }
+const newsCam = new THREE.PerspectiveCamera(45, 16/9, 0.3, 300);
+function newsTarget() {
+  if (gary.vis) return { x: gary.x, y: 1.6, z: gary.z, label: 'GARY · RIGHT NOW · ' + clock() };
+  if (kevin.vis) return { x: kevin.x, y: kevin.y, z: kevin.z, label: 'KEVIN · RIGHT NOW · ' + clock() };
+  if (lakeThing.vis) return { x: lakeThing.x, y: 1.5, z: lakeThing.z, label: 'THE LAKE · RIGHT NOW · ' + clock() };
+  return { x: 6, y: 3, z: 0, label: 'DOWNTOWN PINE HOLLOW · ' + clock(), town: true };
+}
+function aimNewsCam(t) {
+  const T = newsTarget(), r = T.town ? 26 : 13, a = t*0.12;
+  newsCam.position.set(T.x + Math.cos(a)*r, T.town ? 9 : 4.5, T.z + Math.sin(a)*r);
+  newsCam.lookAt(T.x, T.y, T.z);
+}
+function drawNews(g, w, h, seg, t) {
+  const banner = (txt, col) => { g.fillStyle = col || '#c23a2a'; g.fillRect(0, h - 38, w, 16); g.fillStyle = '#fff'; g.font = 'bold 10px monospace'; g.textAlign = 'left'; g.fillText(txt, 5, h - 26); };
+  const ticker = () => { g.fillStyle = '#0b0f18'; g.fillRect(0, h - 20, w, 20); g.fillStyle = '#f2c14e'; g.font = '12px monospace'; g.textAlign = 'left'; g.fillText(TICKER.repeat(2), -((t*40) % (TICKER.length*7.2)), h - 6); };
+  const logo = () => { g.fillStyle = '#c23a2a'; g.fillRect(w - 34, 4, 30, 16); g.fillStyle = '#fff'; g.font = 'bold 10px monospace'; g.textAlign = 'center'; g.fillText('CN5', w - 19, 16); };
+  if (seg === 0 || seg === 1) {       // the anchor desk (seg 1 is the live camera, drawn by the feed; this is its fallback)
+    g.fillStyle = '#1d2b4a'; g.fillRect(0, 0, w, h); g.fillStyle = '#2f4775'; g.fillRect(0, 0, w, 70);
+    g.fillStyle = '#e9dfc4'; g.fillRect(110, 14, 70, 44);
+    g.fillStyle = '#26301f'; g.fillRect(140, 20, 10, 32); g.fillRect(133, 26, 24, 4); g.fillRect(138, 16, 2, 6); g.fillRect(150, 16, 2, 6);    // a blurry tall shape in the photo
+    g.fillStyle = '#4a3a2a'; g.fillRect(0, 70, w, 14);                                                                                     // the desk
+    g.fillStyle = '#e0b898'; g.beginPath(); g.arc(62, 44, 14, 0, TAU); g.fill();                                                             // the anchor
+    g.fillStyle = '#3a2a1c'; g.fillRect(48, 28, 28, 8); g.fillStyle = '#2f3a5a'; g.fillRect(44, 56, 36, 16);
+    g.fillStyle = '#111'; const blink = Math.sin(t*1.7) > 0.96 ? 1 : 3; g.fillRect(56, 42, 3, blink); g.fillRect(66, 42, 3, blink);
+    const mouth = 1 + Math.abs(Math.sin(t*11))*4*(Math.sin(t*0.9) > -0.3 ? 1 : 0); g.fillRect(58, 50, 9, mouth);
+    banner('BREAKING: ' + HEADLINES[Math.floor(t/4.5) % HEADLINES.length]); ticker(); logo();
+  } else if (seg === 2) {             // weather
+    g.fillStyle = '#16304a'; g.fillRect(0, 0, w, h); g.fillStyle = '#e9dfc4'; g.font = 'bold 13px monospace'; g.textAlign = 'left'; g.fillText('WEATHER · PINE HOLLOW', 8, 18);
+    g.fillStyle = '#9fb0c8'; for (let i = 0; i < 5; i++) { const y = 34 + i*8 + Math.sin(t + i)*2; g.fillRect(14 + (t*8 + i*20) % 30, y, 120, 4); }
+    g.fillStyle = '#e9dfc4'; g.font = '12px monospace'; g.fillText('TONIGHT:  FOG', 8, 92); g.fillText('TOMORROW: ALSO FOG', 8, 106);
+    g.font = 'bold 26px monospace'; g.textAlign = 'right'; g.fillText('-2°', w - 10, 70); logo();
+  } else if (seg === 3) {             // an ad
+    const bg = Math.floor(t*2) % 2 ? '#c9a24a' : '#e7b923'; g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#2a1d12'; g.textAlign = 'center'; g.font = 'bold 16px monospace'; g.fillText('PINE HOLLOW SUPPLY', w/2, 28);
+    g.font = 'bold 22px monospace'; g.fillText('SOCKS 2 FOR 1!', w/2, 60);
+    g.font = '11px monospace'; g.fillText('(we found a lot of socks)', w/2, 80); g.fillText('bait · batteries · flashlights', w/2, 98);
+  } else if (seg === 4) {             // viewer photos: your latest one
+    g.fillStyle = '#0d1420'; g.fillRect(0, 0, w, h); g.fillStyle = '#e9dfc4'; g.font = 'bold 11px monospace'; g.textAlign = 'left'; g.fillText('VIEWER SUBMITTED', 6, 14);
+    const ph = photos.find(q => q.stars) || photos[0];
+    if (ph) { const im = photoImg(ph.url); if (im.complete) g.drawImage(im, 16, 20, w - 32, (w - 32)*9/16); g.fillStyle = '#fff'; g.font = '10px monospace'; g.fillText(ph.caption.slice(0, 34), 6, h - 26); }
+    else { g.fillStyle = '#9fb0c8'; g.font = '12px monospace'; g.textAlign = 'center'; g.fillText('No photos yet. Send us some!', w/2, h/2); }
+    ticker(); logo();
+  } else {                            // an interview
+    g.fillStyle = '#2a2420'; g.fillRect(0, 0, w, h); g.fillStyle = '#5a4a3a'; g.fillRect(0, 60, w, 54);
+    g.fillStyle = '#d8c8b0'; g.beginPath(); g.arc(w/2, 42, 18, 0, TAU); g.fill(); g.fillStyle = '#ccc'; g.fillRect(w/2 - 20, 22, 40, 8);      // Doris
+    g.fillStyle = '#111'; g.fillRect(w/2 - 8, 40, 3, 3); g.fillRect(w/2 + 5, 40, 3, 3); g.fillRect(w/2 - 5, 50, 10, 1 + Math.abs(Math.sin(t*9))*3);
+    banner('DORIS, 78 · SAW THE LAKE THING', '#3f6f6a');
+    g.fillStyle = '#e9dfc4'; g.font = '10px monospace'; g.textAlign = 'center'; g.fillText(['"It had a face like a sad horse."', '"It looked at me like I let it down."', '"I did NOT let it down."'][Math.floor(t/3) % 3], w/2, 84);
+    ticker(); logo();
+  }
+}
+const TICKER = '  BIGFOOT DENIES EVERYTHING  ·  LOCAL MOTH DESCRIBED AS "TOO BIG"  ·  LAKE THING SPOTTED, LAKE DENIES IT  ·  GARY STILL MISSING  ·  TRAIL CAMS "WORKING FINE" SAYS RICK  ·  ';
+const clock = () => { const d = new Date(); return '03:' + String(10 + (d.getMinutes() % 50)).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0') + ' AM'; };
+function overlay(S, lines, rec) {
+  const g = S.og, w = S.w, h = S.h; g.clearRect(0, 0, w, h);
+  g.font = '13px monospace'; g.textAlign = 'left';
+  lines.forEach((l, i) => { g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(4, 4 + i*17, g.measureText(l).width + 8, 16); g.fillStyle = '#e9f5e9'; g.fillText(l, 8, 16 + i*17); });
+  if (rec && Math.floor(performance.now()/500) % 2) { g.fillStyle = '#ff4040'; g.beginPath(); g.arc(w - 14, 14, 5, 0, TAU); g.fill(); }
+  S.otex.needsUpdate = true; S.over.visible = true;
+}
+function drawTV(dt) {
+  if (!tv) return;
+  tv.t += dt; tv.acc += dt; if (tv.acc < 0.07) return; tv.acc = 0;
+  const g = tv.g, w = tv.w, h = tv.h, CH = TV_CH[tv.ch], ch = CH.name;
+  const noise = (a) => { const img = g.getImageData(0, 0, w, h), d = img.data; for (let i = 0; i < d.length; i += 4) { const v = (Math.random() - 0.5)*a; d[i] += v; d[i+1] += v; d[i+2] += v; } g.putImageData(img, 0, 0); };
+  g.textAlign = 'left';
+  const camHere = CH.cam !== undefined ? camByN(CH.cam + 1) : null;
+  const newsSeg = Math.floor(tv.t/9) % 6;
+  const newsLive = ch === 'Cryptid News 5' && newsSeg === 1;
+  const live = camHere || CH.roof || newsLive;
+  tv.mat.map = live ? (CH.roof ? periRT.texture : tvRT.texture) : tv.tex;
+  tv.mat.color.setHex(camHere ? 0xa8ffa8 : 0xffffff); tv.mat.needsUpdate = true;
+  if (live) {
+    if (newsLive) overlay(tv, ['● LIVE · CRYPTID CAM 5', newsTarget().label], true);
+    else overlay(tv, CH.roof ? ['ROOF CAM · LIVE', clock()] : ['TRAIL CAM ' + camHere.n + (camHere.card.length ? ' · ' + camHere.card.length + ' NEW' : ''), clock()], true);
+    tv.glow.intensity = 0.35; return;
+  }
+  if (CH.cam !== undefined) {         // that camera isn't set up yet
+    const img = g.createImageData(w, h), d = img.data;
+    for (let i = 0; i < d.length; i += 4) { const v = Math.random()*90; d[i] = v*0.6; d[i+1] = v; d[i+2] = v*0.6; d[i+3] = 255; }
+    g.putImageData(img, 0, 0); g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(10, 36, w - 20, 40);
+    g.fillStyle = '#b8ffb0'; g.font = '12px monospace'; g.textAlign = 'center'; g.fillText('TRAIL CAM ' + (CH.cam + 1) + ' · NO SIGNAL', w/2, 52); g.fillText('set it up in the woods', w/2, 68);
+    tv.over.visible = false; tv.glow.intensity = 0.2; tv.tex.needsUpdate = true; return;
+  }
+  tv.over.visible = false;
+  if (ch === 'off') {
+    g.fillStyle = '#050607'; g.fillRect(0, 0, w, h); tv.glow.intensity = 0;
+  } else if (ch === 'static') {
+    const img = g.createImageData(w, h), d = img.data;
+    for (let i = 0; i < d.length; i += 4) { const v = Math.random()*235; d[i] = d[i+1] = d[i+2] = v; d[i+3] = 255; }
+    g.putImageData(img, 0, 0);
+    if (Math.sin(tv.t*0.45) > 0.96) { g.fillStyle = 'rgba(0,0,0,.7)'; g.fillRect(28, 44, 136, 24); g.fillStyle = '#fff'; g.font = '13px monospace'; g.textAlign = 'center'; g.fillText('is that you, Gary?', 96, 61); }
+    tv.glow.intensity = 0.35 + Math.random()*0.25;
+  } else {
+    drawNews(g, w, h, newsSeg, tv.t);
+    noise(22); tv.glow.intensity = 0.45;
+  }
+  tv.tex.needsUpdate = true;
+}
+// the couch is solid, the lava lamp glows, the map gets drawn on
+const COUCH = partBox('couch');
+if (COUCH) walls.push({ x0:COUCH.x0, x1:COUCH.x1, z0:COUCH.z0, z1:COUCH.z1 });
+const LAVA = partBox('lava');
+const lavaLight = new THREE.PointLight(0xff6a3a, 0.45, 2.6, 2);
+if (LAVA) { lavaLight.position.set((LAVA.x0 + LAVA.x1)/2 - 0.15, (LAVA.y0 + LAVA.y1)/2, (LAVA.z0 + LAVA.z1)/2); VAN.add(lavaLight); }
+const MAPB = partBox('map');
+if (MAPB) {
+  const t = canvasTex(384, 144*384/256|0, (g, w, h) => {
+    g.fillStyle = '#d8cfb0'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(110,90,50,.45)'; g.lineWidth = 1;
+    for (const [cx, cy, n] of [[90, 70, 7], [270, 120, 6], [300, 40, 4]]) for (let i = 1; i <= n; i++) {
+      g.beginPath(); for (let a = 0; a <= TAU + 0.01; a += 0.2) { const r = i*11*(1 + 0.18*Math.sin(a*3 + i)); g.lineTo(cx + Math.cos(a)*r*1.4, cy + Math.sin(a)*r); } g.stroke();
+    }
+    g.strokeStyle = '#7a5a3a'; g.lineWidth = 3; g.beginPath(); g.ellipse(w/2, h/2, 150, 62, 0, 0, TAU); g.stroke();   // the ring road
+    g.beginPath(); g.moveTo(w/2 - 150, h/2); g.lineTo(w/2 + 150, h/2); g.stroke();
+    g.fillStyle = '#3b6fa0'; g.beginPath(); g.ellipse(70, 160, 34, 18, 0.3, 0, TAU); g.fill();                         // the lake
+    g.font = "15px 'Special Elite', Georgia, serif"; g.fillStyle = '#2b2519';
+    const notes = [[60, 52, 'GARY?'], [250, 96, 'MOTH (BIG)'], [52, 196, 'LAKE THING?'], [292, 190, 'DO NOT CAMP'], [190, 30, 'NORTH RIDGE']];
+    for (const [x, y, txt] of notes) {
+      g.strokeStyle = '#c23a2a'; g.lineWidth = 3; g.beginPath(); g.moveTo(x - 6, y - 6); g.lineTo(x + 6, y + 6); g.moveTo(x + 6, y - 6); g.lineTo(x - 6, y + 6); g.stroke();
+      g.fillText(txt, x + 10, y + 5);
+    }
+    g.fillStyle = '#c23a2a'; g.beginPath(); g.arc(w/2 + 150, h/2, 6, 0, TAU); g.fill(); g.fillText('WE ARE HERE', w/2 + 70, h/2 + 22);
+    g.fillStyle = '#2b2519'; g.font = "20px 'Special Elite', Georgia, serif"; g.fillText('PINE HOLLOW', 12, 24);
+  });
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(MAPB.z1 - MAPB.z0 - 0.03, MAPB.y1 - MAPB.y0 - 0.03), lam(0xffffff, { map:t.tex }));
+  const faceNeg = (MAPB.x0 + MAPB.x1)/2 > 0;
+  p.position.set(faceNeg ? MAPB.x0 - 0.004 : MAPB.x1 + 0.004, (MAPB.y0 + MAPB.y1)/2, (MAPB.z0 + MAPB.z1)/2); p.rotation.y = faceNeg ? -Math.PI/2 : Math.PI/2; VAN.add(p);
+}
+
+if (CORK) {
+  const t = canvasTex(256, 320, (g,w,h) => {
+    g.fillStyle = 'rgba(0,0,0,0)'; g.clearRect(0,0,w,h);
+    const notes = [[22,24,'GARY?'],[140,70,'NORTH RIDGE'],[30,170,'TALL GUY'],[140,236,'MOTHS']];
+    const pins = [];
+    for (const [x,y,txt] of notes) { g.fillStyle = '#ece4cf'; g.fillRect(x,y,96,52); g.fillStyle = '#2b2519'; g.font = '15px monospace'; g.fillText(txt, x+6, y+32); pins.push([x+48,y+5]); }
+    g.strokeStyle = '#c23a2a'; g.lineWidth = 2; g.beginPath();
+    g.moveTo(...pins[0]); g.lineTo(...pins[1]); g.lineTo(...pins[3]); g.lineTo(...pins[2]); g.lineTo(...pins[0]); g.lineTo(...pins[3]); g.stroke();
+    for (const [x,y] of pins) { g.fillStyle = '#c23a2a'; g.beginPath(); g.arc(x,y,4,0,TAU); g.fill(); }
+  }).tex;
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(CORK.z1 - CORK.z0 - 0.06, CORK.y1 - CORK.y0 - 0.06), lam(0xffffff, { map:t, transparent:true }));
+  p.position.set(CORK.x1 + 0.006, (CORK.y0 + CORK.y1)/2, (CORK.z0 + CORK.z1)/2); p.rotation.y = Math.PI/2; VAN.add(p);
+}
+// a warm lamp over the back doors (a beacon in the fog) and a little space heater
+const rearLampMat = basic(0xffd9a0);
+box(0.22, 0.08, 0.1, rearLampMat, 0, ROOF - 0.12, REAR + 0.06);
+const rearLamp = new THREE.PointLight(0xffb060, 1.3, 13, 1.4); rearLamp.position.set(0, ROOF - 0.3, REAR + 0.5); VAN.add(rearLamp);
+const heater = { on: true };
+{
+  const hz = COUCH ? COUCH.z0 - 0.3 : 0, hx = -IW + 0.22;
+  heater.coilMat = basic(0xff6a20);
+  const ht = buildModel('heater', mn => mn === 'coil' ? heater.coilMat : null).root; ht.position.set(hx, FLOOR_Y, hz); VAN.add(ht);
+  heater.light = new THREE.PointLight(0xff7a30, 0.85, 4.5, 1.6); heater.light.position.set(hx + 0.5, FLOOR_Y + 0.35, hz); VAN.add(heater.light);
+  heater.pos = [hx, FLOOR_Y + 0.3, hz];
+  walls.push({ x0: hx - 0.16, x1: hx + 0.16, z0: hz - 0.12, z1: hz + 0.12 });
+}
+// rug
+{ const r = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.4), lam(0xffffff, { map:rugT })); r.rotation.x = -Math.PI/2; r.position.set(-0.35, FLOOR_Y + 0.008, 1.3); VAN.add(r); }
+// interior lights: dome + string lights
+const domeLights = [];
+for (const c of LIGHTS.ceils.length ? LIGHTS.ceils : [{ x:-0.2, y:ROOF - 0.04, z:0.9 }]) {
+  const l = new THREE.PointLight(0xffb067, 1.0, 7, 1.3); l.position.set(c.x, c.y - 0.25, c.z); VAN.add(l); domeLights.push(l);
+}
+if (!LIGHTS.ceils.length) box(0.3, 0.04, 0.3, domeMat, -0.2, ROOF - 0.04, 0.9);
+const stringMats = [basic(0xffb347), basic(0x7fd1c7), basic(0xff7a6a)];
+for (let i = 0, z = DASH + 0.4; z < REAR - 0.15; i++, z += 0.38) for (const sx of [-IW + 0.06, IW - 0.06]) {
+  const b = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 4), stringMats[i%3]); b.position.set(sx, ROOF - 0.12, z); VAN.add(b);
+}
+
+// back doors: your two door panels, hinged on their outer edges
+const rearDoors = [];
+for (const D of TM.doors.slice().sort((a, b) => a.side - b.side)) {
+  const pivot = new THREE.Group(); pivot.position.set(D.hinge*S, FLOOR_Y, D.z !== undefined ? D.z*S : REAR); VAN.add(pivot);
+  truckMesh(D.tris, pivot, true);
+  const dir = -D.side; // the panel extends toward the middle
+  if (!Object.keys(D.tris).some(n => n.toUpperCase().startsWith('TAIL'))) box(0.18, 0.3, 0.03, tailMat, dir*0.14, 0.7, 0.095, pivot);
+  rearDoors.push({ pivot, side: D.side, m: 0, mv: 0 }); // m = how far open (radians), mv = swing speed
+}
+// wheels, sitting in your wheel arches
+const wheels = [];
+const ARCH = {};
+{
+  const R = 0.42;
+  // tyre with rounded shoulders, rusty steel rim, hub cap and lug nuts
+  const tyreG = new THREE.LatheGeometry([[0.26,-0.14],[0.37,-0.14],[0.405,-0.125],[R,-0.085],[R,0.085],[0.405,0.125],[0.37,0.14],[0.26,0.14]].map(([r, y]) => new THREE.Vector2(r, y)), 22);
+  tyreG.rotateZ(Math.PI/2);
+  const rimG = new THREE.CylinderGeometry(0.265, 0.265, 0.24, 18); rimG.rotateZ(Math.PI/2);
+  const capG = new THREE.CylinderGeometry(0.1, 0.12, 0.05, 12); capG.rotateZ(Math.PI/2);
+  const nutG = new THREE.CylinderGeometry(0.018, 0.018, 0.04, 6); nutG.rotateZ(Math.PI/2);
+  const tyreM = new THREE.MeshLambertMaterial({ color:0x151515, side:THREE.DoubleSide }), rimM = lam(0x5c5249), capM = lam(0x9aa0a6);
+  // find your wheel arches: the low edge of the side wall where it's cut out
+  let f0 = 1e9, f1 = -1e9, r0 = 1e9, r1 = -1e9;
+  const vb = TM.body['vehicle body'];
+  for (let i = 0; i < vb.length; i += 3) if (vb[i] > 1.2 && vb[i+1] > 0.25 && vb[i+1] < 0.45) {
+    const z = vb[i+2]; if (z < 0) { f0 = Math.min(f0, z); f1 = Math.max(f1, z); } else { r0 = Math.min(r0, z); r1 = Math.max(r1, z); }
+  }
+  const FZ = f0 < f1 ? (f0 + f1)/2*S : FRONT + 1.1, RZ = r0 < r1 ? (r0 + r1)/2*S : REAR - 1.5;
+  ARCH.f = FZ; ARCH.r = RZ;
+  for (const [x, z, front] of [[-HW + 0.2, FZ, true], [HW - 0.2, FZ, true], [-HW + 0.2, RZ, false], [HW - 0.2, RZ, false]]) {
+    const steerG = new THREE.Group(); steerG.position.set(x, R, z); ROOT.add(steerG);
+    const spin = new THREE.Group(); steerG.add(spin);
+    const out = Math.sign(x); // which side faces outward
+    const wm = buildModel('vanwheel').root; wm.scale.set(out, 1, 1); spin.add(wm);
+    wheels.push({ steerG, spin, front });
+  }
+}
+// exterior details: sign, headlights, roof rack, periscope
+const sign = canvasTex(512, 128, (g,w,h) => {
+  g.fillStyle = '#4f7d7a'; g.fillRect(0,0,w,h); g.fillStyle = '#e9dfc4'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = "64px 'Special Elite', Georgia, serif"; g.fillText('VAN HELSING', w/2, 52);
+  g.font = "22px 'Special Elite', Georgia, serif"; g.fillText('PARANORMAL PHOTOGRAPHY · EST. LAST TUESDAY', w/2, 102);
+});
+{
+  // the signs sit low on each side, between the wheel arches
+  for (const side of [-1, 1]) {
+    // the space between the wheel arches, minus any doorway on this side
+    let a = ARCH.f + 0.75, b = ARCH.r - 0.75;
+    for (const o of OPENINGS) if (Math.sign(o.x0 + o.x1) === side && o.z1 > a && o.z0 < b) {
+      if (o.z0 - a > b - o.z1) b = o.z0 - 0.1; else a = o.z1 + 0.1;
+    }
+    const sw = Math.min(2.6, b - a);
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(sw, sw/4), lam(0xffffff, { map:sign.tex }));
+    s.position.set(side*(HW + 0.03), FLOOR_Y + 0.5, (a + b)/2); s.rotation.y = side*Math.PI/2; VAN.add(s);
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => {
+    const g = sign.ctx, w = 512, h = 128;
+    g.fillStyle = '#4f7d7a'; g.fillRect(0,0,w,h); g.fillStyle = '#e9dfc4'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = "64px 'Special Elite', Georgia, serif"; g.fillText('VAN HELSING', w/2, 52);
+    g.font = "22px 'Special Elite', Georgia, serif"; g.fillText('PARANORMAL PHOTOGRAPHY · EST. LAST TUESDAY', w/2, 102);
+    sign.tex.needsUpdate = true;
+  });
+}
+const headLights = [];
+for (const h of LIGHTS.heads.length ? LIGHTS.heads : [{ x:-0.8, y:FLOOR_Y + 0.42 }, { x:0.8, y:FLOOR_Y + 0.42 }]) {
+  const sx = h.x;
+  if (!LIGHTS.heads.length) box(0.42, 0.2, 0.04, headMat, sx, h.y, FRONT - 0.01);
+  const s = new THREE.SpotLight(0xffe7b0, 2.2, 60, 0.45, 0.55, 1);
+  s.position.set(sx, h.y, FRONT - 0.06); s.target.position.set(sx*0.6, 0, FRONT - 25);
+  VAN.add(s, s.target); headLights.push(s);
+}
+{ const rr = buildModel('roofrack').root; rr.position.set(0, ROOF, 1.2); VAN.add(rr); }
+const PERI = { x: 0, z: -0.62 };
+const PERIM = buildModel('periscope'); PERIM.root.position.set(PERI.x, ROOF, PERI.z); VAN.add(PERIM.root);
+const periHead = PERIM.nodes.head || new THREE.Group();
+const periLamp = box(0.04, 0.04, 0.04, basic(0x3a0c08), 0.1, 0.13, 0.1, periHead);
+const periCam = new THREE.PerspectiveCamera(55, 16/9, 0.1, 400); periCam.rotation.order = 'YXZ';
+// the ladder (from your model) and the flat top of the roof
+const LADB = partBox('ladder');
+const LAD = LADB ? { side: Math.sign(LADB.x0 + LADB.x1), z: (LADB.z0 + LADB.z1)/2 } : null;
+let ROOF_FRONT = FRONT + 1.5;
+{ const a = TM.body['vehicle body']; let m = 1e9; for (let i = 0; i < a.length; i += 3) if (a[i+1] > TM.size.height - 0.02) m = Math.min(m, a[i+2]); if (m < 1e8) ROOF_FRONT = m*S; }
+
+/* ---------------- state ---------------- */
+const van = { x: -4, z: 1.6, heading: -Math.PI/2, speed: 0, steer: 0, spin: 0, door: 0, doorT: 0, rear: 0, rearT: 0, lights: true, dome: true, braking: false, bob: 0, bobV: 0, prevSpeed: 0,
+  roll: 0, rollV: 0, pitch: 0, pitchV: 0, heave: 0, heaveV: 0, doorJ: 0, doorJV: 0, idle: 0 };
+const P = { x: RING_R + 0.6, z: REAR + 4.5, y: 0, yaw: 0.06, pitch: -0.05, mode: 'foot', cam: 'seat', dYaw: 0, dPitch: -0.05, chaseYaw: 0, speed: 0,
+  roof: false, climb: null, falling: false, vy: 0, sYaw: 0, sPitch: -0.1, sFov: 55, nv: false, coffee: 0, warm: 100 };
+const keys = {};
+let ui = 'title', locked = false, fallback = false, lockFromClick = false, drag = null, shake = 0;
+
+function syncVan() {
+  ROOT.position.set(van.x, 0, van.z); ROOT.rotation.y = van.heading;
+  VAN.position.y = van.heave; VAN.rotation.x = van.pitch; VAN.rotation.z = van.roll;
+  ROOT.updateMatrixWorld(true);
+}
+syncVan();
+function toLocal(x, z) { const dx = x - van.x, dz = z - van.z, c = Math.cos(van.heading), s = Math.sin(van.heading); return { x: dx*c - dz*s, z: dx*s + dz*c }; }
+function toWorld(lx, lz) { const c = Math.cos(van.heading), s = Math.sin(van.heading); return { x: van.x + lx*c + lz*s, z: van.z - lx*s + lz*c }; }
+{ syncVan(); const w = toWorld(0.6, REAR + 4.5); P.x = w.x; P.z = w.z; P.yaw = van.heading; }
+function insideVan(l) { if (P.roof || P.climb) return false; return l.x > -IW + 0.05 && l.x < IW - 0.05 && l.z > DASH && l.z < REAR - 0.06; }
+
+/* ---------------- audio ---------------- */
+let AC = null, master, engGain, engOsc1, engOsc2, engFilt, noiseBuf, windGain = null;
+function initAudio() {
+  if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+  try {
+    AC = new (window.AudioContext || window.webkitAudioContext)();
+    master = AC.createGain(); master.gain.value = 0.55; master.connect(AC.destination);
+    engOsc1 = AC.createOscillator(); engOsc1.type = 'sawtooth'; engOsc1.frequency.value = 38;
+    engOsc2 = AC.createOscillator(); engOsc2.type = 'square'; engOsc2.frequency.value = 19;
+    engFilt = AC.createBiquadFilter(); engFilt.type = 'lowpass'; engFilt.frequency.value = 420;
+    engGain = AC.createGain(); engGain.gain.value = 0;
+    engOsc1.connect(engFilt); engOsc2.connect(engFilt); engFilt.connect(engGain); engGain.connect(master);
+    engOsc1.start(); engOsc2.start();
+    noiseBuf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i=0;i<d.length;i++) d[i] = Math.random()*2-1;
+    const wind = AC.createBufferSource(); wind.buffer = noiseBuf; wind.loop = true;
+    const wf = AC.createBiquadFilter(); wf.type = 'bandpass'; wf.frequency.value = 420; wf.Q.value = 0.6;
+    windGain = AC.createGain(); windGain.gain.value = 0; wind.connect(wf); wf.connect(windGain); windGain.connect(master); wind.start();
+  } catch (e) { AC = null; }
+}
+function tone(f, dur, type='square', vol=0.08, delay=0) {
+  if (!AC) return; const t = AC.currentTime + delay;
+  const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t+0.02); g.gain.setValueAtTime(vol, t+dur-0.05); g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t+dur+0.05);
+}
+function thud(vol=0.4, freq=220) {
+  if (!AC) return; const t = AC.currentTime;
+  const s = AC.createBufferSource(); s.buffer = noiseBuf; const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = freq;
+  const g = AC.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t+0.25);
+  s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t+0.3);
+}
+const horn = () => { tone(370, 0.45, 'square', 0.06); tone(466, 0.45, 'square', 0.05); };
+const click = () => tone(1200, 0.04, 'square', 0.03);
+
+/* ---------------- input ---------------- */
+function lock(fromClick) {
+  if (fallback) return; lockFromClick = !!fromClick;
+  try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(onLockError); } catch (e) { onLockError(); }
+}
+function onLockError() {
+  if (lockFromClick) { if (!fallback) { fallback = true; toast('Mouse capture is off here. Drag to look.'); } if (ui === 'pause') hidePause(); }
+  else if (ui === null) showPause();
+}
+document.addEventListener('pointerlockerror', onLockError);
+document.addEventListener('pointerlockchange', () => {
+  locked = document.pointerLockElement === canvas;
+  if (locked && ui === 'pause') hidePause();
+  if (!locked && ui === null && !fallback) showPause();
+});
+function showPause() { ui = 'pause'; $('#pause').hidden = false; }
+function hidePause() { $('#pause').hidden = true; ui = null; }
+$('#pause').addEventListener('click', () => { hidePause(); lock(true); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && ui === null) { if (document.pointerLockElement) document.exitPointerLock(); showPause(); } });
+
+canvas.addEventListener('mousedown', e => {
+  if (ui !== null) return; canvas.focus();
+  if (e.button === 2) { if (P.mode === 'foot' && ITEMS[held].id === 'camera') aimHeld = true; return; }
+  if (e.button !== 0) return;
+  if (!locked && !fallback) { lock(true); return; }
+  if (fallback) drag = true;
+  else useItem();
+});
+addEventListener('mouseup', e => { drag = null; if (e.button === 2) aimHeld = false; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('mousemove', e => {
+  if (ui !== null) return;
+  if (!locked && !(fallback && drag)) return;
+  const s = 0.0022, dx = e.movementX*s, dy = e.movementY*s;
+  if (P.mode === 'foot') { if (!P.climb) P.yaw -= dx; P.pitch = clamp(P.pitch - dy, -1.45, 1.45); }
+  else if (P.mode === 'sit' || P.mode === 'ride') { P.dYaw = clamp(P.dYaw - dx, -1.6, 1.6); P.dPitch = clamp(P.dPitch - dy, -0.8, 0.6); }
+  else if (P.mode === 'scope') { const k = P.sFov/70; P.sYaw -= dx*k; P.sPitch = clamp(P.sPitch - dy*k, -1.1, 0.5); }
+  else if (P.cam === 'seat') { P.dYaw = clamp(P.dYaw - dx, -1.9, 1.9); P.dPitch = clamp(P.dPitch - dy, -0.9, 0.7); }
+  else { P.chaseYaw -= dx; }
+});
+addEventListener('keydown', e => {
+  if (['Space','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+  keys[e.code] = true;
+  if (ui === 'inv' && !e.repeat && ['KeyI', 'Tab', 'Escape'].includes(e.code)) { closeBag(); return; }
+  if (ui === 'note' && !e.repeat && ['KeyE', 'Escape', 'Space', 'Enter'].includes(e.code)) { closeNote(); return; }
+  if (e.repeat || ui !== null) return;
+  if (/^Digit[1-4]$/.test(e.code) && P.mode === 'foot') { selectItem(+e.code.slice(5) - 1); return; }
+  switch (e.code) {
+    case 'KeyR': useItem(); break;
+    case 'KeyQ': if (P.mode === 'foot' && ITEMS[held].id === 'camera') { aimHeld = !aimHeld; click(); } break;
+    case 'KeyI': case 'Tab': openBag(); break;
+    case 'KeyN': if (P.mode === 'scope') { P.nv = !P.nv; click(); } break;
+    case 'KeyE': interact(); break;
+    case 'KeyF': vanAction('dome'); click(); break;
+    case 'KeyL': if (P.mode === 'drive') { van.lights = !van.lights; click(); } break;
+    case 'KeyH': if (P.mode === 'drive') horn(); break;
+  }
+});
+addEventListener('keyup', e => { keys[e.code] = false; });
+addEventListener('wheel', e => {
+  if (ui !== null) return;
+  if (P.mode === 'scope') P.sFov = clamp(P.sFov*(e.deltaY > 0 ? 1.12 : 1/1.12), 7, 70);
+  else if (P.mode === 'foot' && aim > 0.5) aimFov = clamp(aimFov*(e.deltaY > 0 ? 1.1 : 1/1.1), 18, 72);
+  else if (P.mode === 'foot') selectItem((held + (e.deltaY > 0 ? 1 : ITEMS.length - 1)) % ITEMS.length);
+}, { passive: true });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+let toastT = 0;
+function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); toastT = 2.6; }
+
+/* ---------------- interaction ---------------- */
+function currentInteract() {
+  if (P.mode === 'drive') return { kind:'exitSeat', label:'E · Get out of the seat' };
+  if (P.mode === 'scope') return { kind:'exitScope', label:'E · Let go of the camera' };
+  if (P.mode === 'sit') return { kind:'getUp', label:'E · Get up · Click · change channel' };
+  if (P.mode === 'ride') return { kind:'getOut', label:'E · Get out of the seat' };
+  if (P.climb || P.falling) return null;
+  const lk = lookTarget();
+  if (lk) return { kind:'look', it: lk, label: 'E · ' + lk.label() };
+  const l = toLocal(P.x, P.z);
+  const inside = insideVan(l);
+  if (P.roof) {
+    if (Math.hypot(l.x - PERI.x, l.z - PERI.z) < 1.0) return { kind:'scope', label:'E · Use the roof camera' };
+    if (LAD && Math.abs(l.z - LAD.z) < 0.75 && l.x*LAD.side > HW - 0.8) return { kind:'down', label:'E · Climb down' };
+    return null;
+  }
+  if (LAD && !inside && Math.abs(l.z - LAD.z) < 0.8 && l.x*LAD.side > HW - 0.05 && l.x*LAD.side < HW + 1.3) return { kind:'climb', label:'E · Climb the ladder' };
+  if ((inside && Math.hypot(l.x - (-0.3), l.z - SEAT_Z) < 0.75) || (OPENINGS.length && Math.hypot(l.x - (-0.95), l.z - SEAT_Z) < 0.6)) return someoneDriving() ? { kind:'ride', label:'E · Ride shotgun (' + someoneDriving() + ' is driving)' } : { kind:'seat', label:'E · Drive' };
+  if (inside && Math.hypot(l.x - 0.4, l.z - SEAT_Z) < 0.7) return { kind:'ride', label:'E · Sit in the passenger seat' };
+  if (Math.abs(l.z - REAR) < 1.5 && Math.abs(l.x) < HW) return { kind:'rear', label: van.rearT ? 'E · Close the back doors' : 'E · Open the back doors' };
+  return null;
+}
+function interact() {
+  const it = currentInteract();
+  if (!it) return;
+  if (it.kind === 'seat') {
+    P.mode = 'drive'; P.cam = 'seat'; P.chaseYaw = 0; P.dYaw = 0; P.dPitch = -0.05;
+    toast('Engine on. Look around with the mouse.');
+    thud(0.2, 120);
+  } else if (it.kind === 'exitSeat') {
+    P.mode = 'foot';
+    const w = toWorld(0, SEAT_Z); P.x = w.x; P.z = w.z; P.y = FLOOR_Y;
+    P.yaw = van.heading + Math.PI; P.pitch = -0.1;
+  } else if (it.kind === 'climb' || it.kind === 'down') {
+    P.climb = { t: 0, up: it.kind === 'climb' }; P.roof = false;
+    P.yaw = van.heading + LAD.side*Math.PI/2; P.pitch = it.kind === 'climb' ? 0.35 : -0.5;
+  } else if (it.kind === 'scope') {
+    P.mode = 'scope'; P.sYaw = P.yaw - van.heading; P.sPitch = -0.08; P.sFov = 55;
+    flashOn = false; toast('Roof cam online. Wheel zooms, N for night vision.'); tone(880, 0.08, 'square', 0.03); tone(1320, 0.08, 'square', 0.03, 0.09);
+  } else if (it.kind === 'exitScope') {
+    P.mode = 'foot'; canvas.style.filter = ''; click();
+  } else if (it.kind === 'look') {
+    it.it.act();
+  } else if (it.kind === 'getUp') {
+    P.mode = 'foot'; const w = toWorld(COUCH.x1 + 0.35, (COUCH.z0 + COUCH.z1)/2); P.x = w.x; P.z = w.z; P.y = FLOOR_Y; P.yaw = van.heading - Math.PI/2; P.pitch = 0;
+  } else if (it.kind === 'tv') {
+    tv.ch = (tv.ch + 1) % TV_CH.length; tv.acc = 1; click();
+  } else if (it.kind === 'rear') {
+    vanAction('rear');
+  } else if (it.kind === 'ride') {
+    P.mode = 'ride'; P.dYaw = 0; P.dPitch = -0.05; toast('Shotgun! Enjoy the ride.');
+  } else if (it.kind === 'getOut') {
+    P.mode = 'foot'; const w = toWorld(0, SEAT_Z); P.x = w.x; P.z = w.z; P.y = FLOOR_Y; P.yaw = van.heading + Math.PI; P.pitch = -0.1;
+  }
+}
+
+/* ---------------- collision ---------------- */
+function pushOutBox(l, r, b) {
+  const cx = clamp(l.x, b.x0, b.x1), cz = clamp(l.z, b.z0, b.z1);
+  let dx = l.x - cx, dz = l.z - cz, d2 = dx*dx + dz*dz;
+  if (d2 > r*r) return false;
+  if (d2 > 1e-8) { const d = Math.sqrt(d2); l.x = cx + dx/d*r; l.z = cz + dz/d*r; return true; }
+  // centre is inside the box: push out along the shortest axis
+  const opts = [[l.x - (b.x0 - r), 'x', b.x0 - r], [(b.x1 + r) - l.x, 'x', b.x1 + r], [l.z - (b.z0 - r), 'z', b.z0 - r], [(b.z1 + r) - l.z, 'z', b.z1 + r]].sort((a,c) => a[0] - c[0]);
+  l[opts[0][1]] = opts[0][2]; return true;
+}
+function activeWalls() {
+  const w = walls.slice();
+  if (rearDoors[0].m < 0.9) w.push({ x0:-HW, x1:0, z0:REAR - 0.06, z1:REAR + 0.1 });
+  if (rearDoors[1].m < 0.9) w.push({ x0:0, x1:HW, z0:REAR - 0.06, z1:REAR + 0.1 });
+  return w;
+}
+function collidePlayer() {
+  const r = P.y > 0.2 ? 0.25 : 0.32;
+  if (P.roof) return;
+  for (const t of trees) {
+    const dx = P.x - t.x, dz = P.z - t.z, rr = t.r + r, d2 = dx*dx + dz*dz;
+    if (d2 < rr*rr && d2 > 1e-6) { const d = Math.sqrt(d2); P.x = t.x + dx/d*rr; P.z = t.z + dz/d*rr; }
+  }
+  for (const b of BLD) { const q = { x: P.x, z: P.z }; if (pushOutBox(q, r, b)) { P.x = q.x; P.z = q.z; } }
+  const l = toLocal(P.x, P.z);
+  if (Math.abs(l.x) < HW + 1.5 && Math.abs(l.z) < REAR + 1.5) {
+    for (let pass = 0; pass < 2; pass++) for (const b of activeWalls()) pushOutBox(l, r, b);
+    const w = toWorld(l.x, l.z); P.x = w.x; P.z = w.z;
+  }
+  const dw = Math.hypot(P.x, P.z);
+  if (dw > WORLD_R) { P.x *= WORLD_R/dw; P.z *= WORLD_R/dw; }
+}
+
+/* ---------------- update ---------------- */
+function updVan(dt) {
+  const driving = P.mode === 'drive';
+  let thr = 0, st = 0, hand = false;
+  if (driving) {
+    thr = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+    st = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0);
+    hand = !!keys.Space;
+  }
+  const road = onRoad(van.x, van.z);
+  const top = road ? 24 : 13;
+  const steerMax = 0.55 - Math.min(0.32, Math.abs(van.speed)*0.014);
+  van.steer += (st*steerMax - van.steer)*Math.min(1, dt*6);
+  van.braking = false;
+  if (thr > 0) { if (van.speed < -0.3) { van.speed += 16*dt; van.braking = true; } else van.speed += (road ? 7 : 5)*dt*(1 - van.speed/top*0.6); }
+  else if (thr < 0) { if (van.speed > 0.3) { van.speed -= 16*dt; van.braking = true; } else van.speed -= 4*dt; }
+  else van.speed -= Math.sign(van.speed)*Math.min(Math.abs(van.speed), (road ? 1.4 : 3)*dt);
+  if (hand) { van.speed -= Math.sign(van.speed)*Math.min(Math.abs(van.speed), 20*dt); van.braking = true; }
+  if (van.speed > top) van.speed += (top - van.speed)*Math.min(1, dt*2);
+  van.speed = clamp(van.speed, -7, 26);
+  if (!road && Math.abs(van.speed) > 2) shake = Math.max(shake, 0.05*Math.min(1, Math.abs(van.speed)/10));
+
+  const oldH = van.heading, oldX = van.x, oldZ = van.z;
+  if (!amKeeper()) followVan(dt);
+  else {
+  const nh = van.heading + van.speed/3.6*Math.tan(van.steer)*dt;
+  const nx = van.x - Math.sin(nh)*van.speed*dt, nz = van.z - Math.cos(nh)*van.speed*dt;
+  // tree collision against the van footprint
+  let hit = false;
+  const c = Math.cos(nh), s = Math.sin(nh);
+  for (const t of trees) {
+    const dx = t.x - nx, dz = t.z - nz;
+    if (dx*dx + dz*dz > 64) continue;
+    const lx = dx*c - dz*s, lz = dx*s + dz*c;
+    if (Math.abs(lx) < HW + t.r && lz > FRONT - t.r && lz < REAR + 0.1 + t.r) { hit = true; break; }
+  }
+  if (Math.hypot(nx, nz) > WORLD_R) hit = true;
+    for (const [lx, lz] of [[-HW, FRONT], [HW, FRONT], [-HW, REAR], [HW, REAR], [-HW, 0], [HW, 0]]) {   // the van's corners vs buildings
+      const wx = nx + lx*c + lz*s, wz = nz - lx*s + lz*c;
+      if (BLD.some(b => wx > b.x0 && wx < b.x1 && wz > b.z0 && wz < b.z1)) { hit = true; break; }
+    }
+  if (hit) {
+    van.pitchV -= Math.sign(van.speed)*Math.min(1.6, Math.abs(van.speed)*0.09);
+    van.rollV += (Math.random() - 0.5)*Math.min(1, Math.abs(van.speed)*0.05);
+    if (Math.abs(van.speed) > 2) { thud(Math.min(0.9, Math.abs(van.speed)*0.06), 160); shake = Math.min(0.6, Math.abs(van.speed)*0.04); if (Math.abs(van.speed) > 8) toast('Bonk.'); }
+    van.speed *= -0.25;
+  } else { van.heading = nh; van.x = nx; van.z = nz; }
+
+  }
+  // suspension: the body leans out of turns, squats when you accelerate, dives when you brake, bounces on bumps
+  {
+    const accel = clamp((van.speed - van.prevSpeed)/Math.max(dt, 1e-3), -30, 30);
+    const sp = Math.abs(van.speed);
+    const yawRate = van.speed/3.6*Math.tan(van.steer);
+    const rollTarget = clamp(-van.speed*yawRate*0.006, -0.1, 0.1);
+    const pitchTarget = clamp(accel*0.006, -0.065, 0.05);
+    van.rollV += ((rollTarget - van.roll)*36 - van.rollV*4.5)*dt;
+    van.pitchV += ((pitchTarget - van.pitch)*42 - van.pitchV*5.5)*dt;
+    van.heaveV += ((0 - van.heave)*70 - van.heaveV*7)*dt;
+    const rough = road ? 0.25 : 1;
+    let bump = 0;
+    if (sp > 0.6 && Math.random() < dt*(road ? 3 : 7)) {
+      const k = Math.min(1, sp/12)*rough;
+      bump = k;
+      van.heaveV += rand(-0.5, 0.9)*k;
+      van.rollV += rand(-1, 1)*0.6*k;
+      van.pitchV += rand(-1, 1)*0.35*k;
+    }
+    van.roll = clamp(van.roll + van.rollV*dt, -0.14, 0.14);
+    van.pitch = clamp(van.pitch + van.pitchV*dt, -0.09, 0.07);
+    van.heave = clamp(van.heave + van.heaveV*dt, -0.08, 0.1);
+    van.idle = driving ? Math.sin(performance.now()/23)*0.004 + Math.sin(performance.now()/37)*0.003 : 0;
+
+    // doors: the van's acceleration pushes on them like a hand
+    // inertial push in van space: turning flings things outward (x), speeding up pushes them back (+z)
+    const Fx = van.speed*yawRate, Fz = accel;
+    for (const d of rearDoors) {
+      const dir = -d.side, a = d.side*d.m;
+      const rx = dir*Math.cos(a)*0.625, rz = -dir*Math.sin(a)*0.625;
+      let acc = (rz*Fx - rx*Fz)*d.side*1.3;
+      if (van.rearT) acc += (1.5 - d.m)*1.1 - d.mv*0.8;   // loose: swings around, drifts back to open
+      else acc += (0 - d.m)*28 - d.mv*7;                   // someone is pulling it shut
+      if (bump) acc += rand(-1, 1)*bump*(van.rearT ? 30 : 0);
+      d.mv += acc*dt; d.m += d.mv*dt;
+      if (d.m < 0) {
+        if (van.rearT && d.mv < -1.5) thud(Math.min(0.6, -d.mv*0.12), 340);
+        d.m = 0; d.mv = van.rearT ? -d.mv*0.35 : 0;
+      }
+      if (d.m > 2.9) {                                     // hits the side of the van
+        if (d.mv > 1.5) thud(Math.min(0.5, d.mv*0.1), 260);
+        d.m = 2.9; d.mv = -d.mv*0.3;
+      }
+      d.pivot.rotation.y = d.side*d.m;
+    }
+  }
+
+  // carry a player who is standing inside
+  if (P.mode === 'foot' || P.mode === 'scope' || P.mode === 'sit' || P.mode === 'ride') {
+    const c0 = Math.cos(oldH), s0 = Math.sin(oldH);
+    const dx = P.x - oldX, dz = P.z - oldZ;
+    const l = { x: dx*c0 - dz*s0, z: dx*s0 + dz*c0 };
+    if (insideVan(l) || P.roof || P.climb || P.mode === 'sit' || P.mode === 'ride' || (P.mode === 'scope' && !P.roof)) { const w = toWorld(l.x, l.z); P.x = w.x; P.z = w.z; P.yaw += van.heading - oldH; }
+  }
+  syncVan();
+
+  // visuals
+  van.spin += van.speed/0.43*dt;
+  for (const w of wheels) { w.spin.rotation.x = -van.spin; if (w.front) w.steerG.rotation.y = van.steer; }
+  steerWheel.rotation.z = -van.steer*3.2;
+  tailMat.color.setHex(van.braking ? 0xff2a1a : (van.lights ? 0x8a1a12 : 0x3a0c08));
+  headMat.color.setHex(van.lights ? 0xfff2c0 : 0x55554a);
+  for (const h of headLights) h.intensity = van.lights ? 2.2 : 0;
+  for (const l of domeLights) l.intensity = van.dome ? 1.0 : 0;
+  // cozy: the windows glow warm from outside, the lamp over the back doors lights your way home
+  rearLamp.intensity = van.dome ? 1.3 : 0; rearLampMat.color.setHex(van.dome ? 0xffd9a0 : 0x3a3a3a);
+  heater.light.intensity = heater.on ? 0.85 + Math.sin(performance.now()/180)*0.05 : 0; heater.coilMat.color.setHex(heater.on ? 0xff6a20 : 0x3a1a10);
+  domeMat.color.setHex(van.dome ? 0xffe2b0 : 0x3a3a3a);
+  { const t = performance.now()/1000; lavaMat.color.setHSL(0.03 + 0.03*Math.sin(t*0.4), 1, 0.52 + 0.08*Math.sin(t*1.3)); lavaLight.intensity = 0.38 + 0.1*Math.sin(t*1.3); }
+  periHead.rotation.y = P.mode === 'scope' ? P.sYaw : Math.sin(performance.now()/7000)*1.3;
+  periLamp.material.color.setHex(P.mode === 'scope' ? (Math.floor(performance.now()/400) % 2 ? 0xff3020 : 0x3a0c08) : 0x3a0c08);
+  // bobblehead spring
+  const accel = clamp((van.speed - van.prevSpeed)/Math.max(dt, 1e-3), -30, 30); van.prevSpeed = van.speed;
+  const lateral = van.speed*Math.tan(van.steer)*0.25;
+  van.bobV += (-van.bob*90 - van.bobV*5 + (accel*0.04 + lateral*0.02))*dt;
+  van.bob = clamp(van.bob + van.bobV*dt, -0.6, 0.6);
+  bobHead.rotation.x = van.bob; bobHead.rotation.z = Math.sin(performance.now()/90)*Math.min(0.25, Math.abs(van.speed)*0.004);
+  if (AC) {
+    const on = driving ? 1 : 0;
+    engGain.gain.setTargetAtTime(on*(0.045 + Math.abs(van.speed)*0.0025), AC.currentTime, 0.15);
+    engOsc1.frequency.setTargetAtTime(36 + Math.abs(van.speed)*5.2, AC.currentTime, 0.1);
+    engOsc2.frequency.setTargetAtTime(18 + Math.abs(van.speed)*2.6, AC.currentTime, 0.1);
+  }
+}
+
+function updFoot(dt) {
+  if (P.climb) {                      // going up or down the ladder
+    const c = P.climb; c.t = Math.min(1, c.t + dt/1.2);
+    const k = c.up ? c.t : 1 - c.t, s = LAD.side;
+    const lx = s*(k < 0.8 ? HW + 0.38 : HW + 0.38 - (k - 0.8)/0.2*0.85), ly = ROOF*Math.min(1, k/0.8);
+    const w = toWorld(lx, LAD.z); P.x = w.x; P.z = w.z; P.y = ly; P.speed = 0;
+    if (Math.floor(c.t*9) !== c.rung) { c.rung = Math.floor(c.t*9); tone(170 + Math.random()*40, 0.05, 'triangle', 0.05); }
+    if (c.t >= 1) { P.climb = null; P.roof = c.up; P.pitch = -0.1; if (!c.up) P.y = 0; }
+    return;
+  }
+  if (P.falling) {
+    P.vy -= 12*dt; P.y += P.vy*dt;
+    if (P.y <= 0) { P.y = 0; P.falling = false; thud(0.7, 130); shake = 0.45; toast('Ow. Okay. Fine.'); }
+  }
+  const f = { x: -Math.sin(P.yaw), z: -Math.cos(P.yaw) }, r = { x: Math.cos(P.yaw), z: -Math.sin(P.yaw) };
+  let mx = 0, mz = 0;
+  if (keys.KeyW || keys.ArrowUp) { mx += f.x; mz += f.z; }
+  if (keys.KeyS || keys.ArrowDown) { mx -= f.x; mz -= f.z; }
+  if (keys.KeyD || keys.ArrowRight) { mx += r.x; mz += r.z; }
+  if (keys.KeyA || keys.ArrowLeft) { mx -= r.x; mz -= r.z; }
+  const l = Math.hypot(mx, mz);
+  const inside = insideVan(toLocal(P.x, P.z));
+  const sp = (1 - aim*0.55)*(P.coffee > 0 ? 1.35 : 1)*(P.warm <= 0 ? 0.6 : 1)*(P.roof ? 2.0 : (keys.ShiftLeft || keys.ShiftRight) && !inside ? 6.2 : inside ? 2.4 : 3.6);
+  if (l > 0) { mx /= l; mz /= l; }
+  P.x += mx*sp*dt; P.z += mz*sp*dt;
+  P.speed = l > 0 ? sp : 0;
+  collidePlayer();
+  if (P.roof) {
+    const lr = toLocal(P.x, P.z);
+    if (Math.abs(lr.x) > HW + 0.03 || lr.z < ROOF_FRONT - 0.03 || lr.z > REAR + 0.03) { P.roof = false; P.falling = true; P.vy = 1.2; toast('Whoa—'); }
+    else { P.y = ROOF; return; }
+  }
+  if (P.falling) return;
+  const targetY = insideVan(toLocal(P.x, P.z)) ? FLOOR_Y : 0;
+  P.y += (targetY - P.y)*Math.min(1, dt*14);
+}
+
+let bobT = 0;
+function placeCamera(dt) {
+  if (P.mode === 'foot') {
+    bobT += P.speed*dt*2.2;
+    const inVan = insideVan(toLocal(P.x, P.z)) || P.roof;
+    camera.position.set(P.x, P.y + 1.6 + Math.sin(bobT)*0.035*Math.min(1, P.speed/3) + (inVan ? van.heave : 0), P.z);
+    camera.rotation.set(P.pitch + (inVan ? van.pitch*0.8 : 0), P.yaw, inVan ? van.roll*0.9 : 0);
+    { const fov = 72 - (72 - aimFov)*aim; if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); } }
+  } else if (P.mode === 'ride') {
+    const w = toWorld(0.7, SEAT_Z + 0.15);
+    camera.position.set(w.x, DASH_TOP + 0.58 + van.heave + van.idle + van.roll*0.65, w.z);
+    camera.rotation.set(P.dPitch + van.pitch, van.heading + P.dYaw, van.roll);
+    if (camera.fov !== 72) { camera.fov = 72; camera.updateProjectionMatrix(); }
+  } else if (P.mode === 'sit') {
+    const w = toWorld(COUCH.x0 + 0.3, (COUCH.z0 + COUCH.z1)/2);
+    camera.position.set(w.x, FLOOR_Y + 1.12 + van.heave, w.z);
+    camera.rotation.set(P.dPitch + van.pitch*0.8, van.heading - Math.PI/2 + P.dYaw, van.roll*0.9);
+    if (camera.fov !== 72) { camera.fov = 72; camera.updateProjectionMatrix(); }
+  } else if (P.mode === 'scope') {
+    periHead.updateMatrixWorld(true);
+    const v = new THREE.Vector3(0, 0, -0.3).applyMatrix4(periHead.matrixWorld);
+    camera.position.copy(v);
+    camera.rotation.set(P.sPitch + van.pitch*0.5, van.heading + P.sYaw, van.roll*0.5);
+    if (Math.abs(camera.fov - P.sFov) > 0.05) { camera.fov = P.sFov; camera.updateProjectionMatrix(); }
+    canvas.style.filter = P.nv ? 'grayscale(1) sepia(1) hue-rotate(68deg) saturate(3.5) brightness(2.6) contrast(1.15)' : 'grayscale(.3) contrast(1.12)';
+  } else if (P.cam === 'seat') {
+    const w = toWorld(-0.7, SEAT_Z + 0.15);
+    camera.position.set(w.x, DASH_TOP + 0.58 + van.heave + van.idle - van.roll*0.65, w.z);
+    camera.rotation.set(P.dPitch + van.pitch, van.heading + P.dYaw, van.roll);
+    const fov = 72 + Math.min(10, Math.abs(van.speed)*0.35);
+    if (Math.abs(camera.fov - fov) > 0.1) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  } else {
+    if (Math.abs(van.speed) > 3 && !locked && !drag) P.chaseYaw *= 1 - Math.min(1, dt*1.2);
+    else if (Math.abs(van.speed) > 3) P.chaseYaw *= 1 - Math.min(1, dt*0.6);
+    const a = van.heading + P.chaseYaw;
+    const back = van.speed < -0.5 ? 8 : 9.5;
+    const tx = van.x + Math.sin(a)*back, tz = van.z + Math.cos(a)*back;
+    const k = 1 - Math.exp(-6*dt);
+    camera.position.x += (tx - camera.position.x)*k;
+    camera.position.z += (tz - camera.position.z)*k;
+    camera.position.y += (4.2 - camera.position.y)*k;
+    camera.lookAt(van.x - Math.sin(van.heading)*2, 1.6, van.z - Math.cos(van.heading)*2);
+    const fov = 70 + Math.min(12, Math.abs(van.speed)*0.45);
+    if (Math.abs(camera.fov - fov) > 0.1) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  }
+  if (shake > 0) { camera.position.x += (Math.random()-0.5)*shake*0.2; camera.position.y += (Math.random()-0.5)*shake*0.2; shake = Math.max(0, shake - dt*1.5); }
+}
+
+const cache = {};
+function setText(id, t) { if (cache[id] !== t) { cache[id] = t; $('#' + id).textContent = t; } }
+function setHTML(id, t) { if (cache[id] !== t) { cache[id] = t; $('#' + id).innerHTML = t; } }
+let speedoT = 0;
+function updHUD(dt) {
+  const l = toLocal(P.x, P.z);
+  const inside = P.mode === 'drive' || insideVan(l);
+  setText('mode', P.mode === 'drive' ? 'DRIVING' : P.mode === 'scope' ? 'ROOF CAM' : P.mode === 'sit' ? 'ON THE COUCH' : P.mode === 'ride' ? 'RIDING SHOTGUN' : 'ON FOOT');
+  setText('ev', garyPhotos ? 'Monster photos: ' + garyPhotos + ' · best ' + '★'.repeat(bestStars) + '☆'.repeat(3 - bestStars) : '');
+  updGoalsHUD();
+  setText('where', P.mode === 'sit' ? 'Watching ' + (tv ? TV_CH[tv.ch].name : 'nothing') : P.mode === 'scope' ? (P.nv ? 'Night vision' : 'Normal view') : P.climb ? 'On the ladder' : P.roof ? 'On the roof' : P.falling ? 'Falling' : P.mode === 'drive' ? (P.cam === 'seat' ? 'Driver seat' : 'Chase cam') + (onRoad(van.x, van.z) ? ' · on the road' : ' · off road') : inside ? (l.z < SEAT_Z + 0.5 ? 'In the cab' : 'In the back of the van') : 'Outside the van');
+  const it = currentInteract();
+  setText('prompt', it && P.mode !== 'drive' ? it.label : '');
+  setHTML('hint', P.mode === 'drive'
+    ? '<b>W/S</b> gas/brake · <b>A/D</b> steer · <b>Space</b> handbrake · <b>L</b> lights · <b>H</b> horn · <b>E</b> get up'
+    : P.mode === 'scope' ? '<b>Mouse</b> aim · <b>Wheel</b> zoom · <b>N</b> night vision · <b>Click</b> photo · <b>E</b> let go'
+    : '<b>WASD</b> walk · <b>E</b> use · <b>1-4</b> gear · <b>Click</b> use gear · <b>I</b> bag · <b>F</b> van lights');
+  $('#speedBox').hidden = P.mode !== 'drive';
+  $('#cross').hidden = P.mode !== 'foot';
+  $('#scope').hidden = P.mode !== 'scope';
+  $('#hotbar').hidden = $('#itemName').hidden = P.mode !== 'foot';
+  $('#finder').hidden = !(P.mode === 'foot' && ITEMS[held].id === 'camera') || aim > 0.3;
+  if (P.mode === 'scope') setText('zoomTxt', (55/P.sFov).toFixed(1) + 'x' + (P.nv ? ' · NV' : ''));
+  const mph = Math.round(Math.abs(van.speed)*2.237);
+  const gear = van.speed < -0.2 ? 'R' : Math.abs(van.speed) < 0.2 ? (P.mode === 'drive' ? 'N' : 'P') : 'D';
+  if (P.mode === 'drive') { setHTML('speed', `${mph}<small>MPH</small>`); setText('gear', gear + (van.lights ? ' · LIGHTS ON' : ' · LIGHTS OFF')); }
+  speedoT -= dt; if (speedoT <= 0) { speedoT = 0.15; drawSpeedo(mph, gear); }
+  if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('#toast').classList.remove('show'); }
+}
+
+/* ---------------- gear: flashlight, camera, cryptometer, walkie-talkie, garlic ---------------- */
+const ITEMS = [
+  { id:'flash',    icon:'🔦', name:'Flashlight',  desc:'Click to switch it on and off. Monsters hate it (except Kevin).' },
+  { id:'camera',   icon:'📷', name:'Camera',      desc:'Click to take a photo. They go in the bag.' },
+  { id:'emf',      icon:'📟', name:'Cryptometer', desc:'Beeps faster near weird stuff. Also near the fridge.' },
+  { id:'trailcam', icon:'📹', name:'Trail cams',  desc:'Click to set one up where you are looking: strapped to a tree if there is one, on a stake if not. You carry 4.' },
+];
+let aim = 0, aimHeld = false, aimShot = false, aimHold = 0, aimFov = 72;
+let held = 0, flashOn = false, pendingPhoto = false, lastShot = 0, emfT = 0, emfLevel = 0;
+const photos = [];
+// what you're holding, drawn in the bottom right of the view
+const vm = new THREE.Group(); vm.position.set(0.3, -0.27, -0.55); camera.add(vm);
+const vmItems = {};
+{
+  // your flashlight: a glowing disc goes on the front of it
+  const f = new THREE.Group(); const fm = buildModel('flash'); f.add(fm.root);
+  const fsz = (CM.models.flash && CM.models.flash.size) || [0.11, 0.24, 0.11];
+  const lensM = basic(0x555044); const lens = new THREE.Mesh(new THREE.CircleGeometry(fsz[0]*0.42, 18), lensM); lens.rotation.y = Math.PI; lens.position.z = -fsz[1]/2 - 0.002; f.add(lens);
+  f.userData.lens = lensM; f.rotation.set(0.05, 0.08, 0); vmItems.flash = f;
+  // your camera
+  const c = new THREE.Group(); c.add(buildModel('camera').root); c.position.set(-0.06, 0.02, -0.02); c.rotation.set(0.05, 0.12, 0); vmItems.camera = c;
+  // your cryptometer: its five windows light up
+  const e = new THREE.Group(); e.add(buildModel('emf').root);
+  const esz = (CM.models.emf && CM.models.emf.size) || [0.0755, 0.0366, 0.2];
+  e.userData.bars = [];
+  for (let i = 0; i < 5; i++) {
+    const m = basic(0x16261f); const b = new THREE.Mesh(new THREE.PlaneGeometry(esz[0]*0.62, esz[2]*0.07), m);
+    b.position.set(0, -esz[2]*0.44 + i*esz[2]*0.137 + esz[2]*0.03, esz[1]/2 + 0.0015); e.add(b); e.userData.bars.unshift(m);
+  }
+  e.rotation.set(0.3, -0.35, 0); e.position.set(-0.02, 0.03, 0); vmItems.emf = e;
+  // a trail cam, ready to set up
+  const tcm = new THREE.Group(); const tm = buildModel('trailcam').root; tm.rotation.y = Math.PI; tcm.add(tm); tcm.scale.setScalar(0.55); tcm.position.set(0.02, -0.04, 0); tcm.rotation.set(0.2, -0.3, 0); vmItems.trailcam = tcm;
+  for (const k in vmItems) { vmItems[k].visible = false; vm.add(vmItems[k]); }
+}
+const torch = new THREE.SpotLight(0xfff1d0, 0, 30, 0.42, 0.45, 1.4);
+torch.position.set(0.2, -0.15, 0); camera.add(torch);
+const torchTarget = new THREE.Object3D(); torchTarget.position.set(0.05, -0.05, -5); camera.add(torchTarget); torch.target = torchTarget;
+const photoFlash = new THREE.PointLight(0xffffff, 0, 18, 1.2); camera.add(photoFlash);
+
+function drawHotbar() {
+  $('#hotbar').innerHTML = ITEMS.map((it, i) => `<div class="slot${i === held ? ' on' : ''}${it.id === 'flash' && flashOn ? ' lit' : ''}"><b>${i + 1}</b>${it.icon}</div>`).join('');
+  $('#itemName').textContent = ITEMS[held].id === 'trailcam' ? 'Trail cams (' + camsLeft() + ' left)' : ITEMS[held].name;
+}
+function selectItem(i) { if (i === held) return; held = i; click(); drawHotbar(); }
+const CAPTIONS = ['definitely a tree', 'blurry, but convincingly', 'mostly your thumb', 'something? nothing.', 'a very suspicious bush', 'proof (of darkness)', 'the van, looking great', 'that rock again'];
+function useItem() {
+  if (ui !== null) return;
+  if (P.mode === 'scope') { takePhoto('roof cam'); return; }
+  if (P.mode === 'sit') { if (tv) { tv.ch = (tv.ch + 1) % TV_CH.length; tv.acc = 1; click(); } return; }
+  if (P.mode !== 'foot' || P.climb) return;
+  const id = ITEMS[held].id;
+  if (id === 'flash') { flashOn = !flashOn; tone(flashOn ? 1500 : 900, 0.03, 'square', 0.03); drawHotbar(); }
+  else if (id === 'camera') { if (aim > 0.95) takePhoto('handheld'); else aimShot = true; }   // lift it to your eye first
+  else if (id === 'emf') toast('Cryptometer reads ' + emfLevel + ' out of 5. ' + (emfLevel >= 4 ? 'Spooky.' : emfLevel >= 2 ? 'Hmm.' : 'Boring. Good.'));
+  else if (id === 'trailcam') placeTrailCam();
+}
+function takePhoto(kind) {
+  const now = performance.now(); if (now - lastShot < 700) return; lastShot = now;
+  pendingPhoto = kind;
+  if (AC) { thud(0.25, 3000); tone(2400, 0.03, 'square', 0.02, 0.06); }
+}
+const shotCanvas = document.createElement('canvas'); shotCanvas.width = 384; shotCanvas.height = 216;
+function grabPhoto(kind) {
+  const g = shotCanvas.getContext('2d'), W = canvas.width, H = canvas.height, sw = Math.min(W, H*16/9), sh = sw*9/16;
+  g.drawImage(canvas, (W - sw)/2, (H - sh)/2, sw, sh, 0, 0, 384, 216);
+  if (kind === 'roof cam') { g.fillStyle = '#ff5a4a'; g.font = '16px monospace'; g.fillText('● ROOF CAM', 10, 22); }
+  const n = ++photoCount;
+  const grade = gradeAll(camera, kind === 'roof cam' ? (P.nv ? 'nv' : 'roof') : 'handheld');
+  addPhoto(shotCanvas.toDataURL('image/jpeg', 0.75), grade ? grade.text : CAPTIONS[Math.floor(Math.random()*CAPTIONS.length)], grade, n);
+  if (grade && kind !== 'roof cam' && grade.dist < 30 && grade.who !== 'peeper') setTimeout(() => scareMonster(grade.who, grade.who === 'gary' ? 'He did NOT like the flash.' : grade.who === 'kevin' ? 'Kevin flutters off, offended.' : 'It sinks back under. Rude.'), 250);
+  const fl = $('#flash'); fl.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => fl.classList.remove('on')));
+  if (!grade) toast('Photo #' + n + ' · ' + photos[0].caption.replace(/^#\d+: /, ''));
+}
+function updItems(dt) {
+  const foot = P.mode === 'foot', id = ITEMS[held].id;
+  vm.visible = foot && !P.climb;
+  if (P.coffee > 0) P.coffee -= dt;
+  for (const k in vmItems) vmItems[k].visible = k === id && !(k === 'trailcam' && camsLeft() <= 0);
+  // raising the camera to your eye: it slides up in front of your face, then you look through it
+  if (id !== 'camera' || !foot) { aimHeld = false; aimShot = false; aimHold = 0; }
+  aimHold = Math.max(0, aimHold - dt);
+  const aimT = id === 'camera' && foot && (aimHeld || aimShot || aimHold > 0) ? 1 : 0;
+  aim += (aimT - aim)*Math.min(1, dt*(aimT ? 7 : 9)); if (Math.abs(aimT - aim) < 0.003) aim = aimT;
+  if (aimShot && aim > 0.9) { aimShot = false; takePhoto('handheld'); aimHold = 0.7; }
+  { const c = vmItems.camera, k = aim*aim*(3 - 2*aim);
+    c.position.set(-0.06 + (-0.3 + 0.06)*k, 0.02 + (0.25 - 0.02)*k, -0.02 + (0.36 + 0.02)*k);
+    c.rotation.set(0.05*(1 - k), 0.12*(1 - k), 0); c.visible = c.visible && aim < 0.9; }
+  $('#lensView').style.opacity = clamp((aim - 0.75)/0.25, 0, 1);
+  $('#hotbar').style.opacity = $('#itemName').style.opacity = aim > 0.4 ? 0 : 1;
+  if (aim > 0.5) setText('lensZoom', (72/aimFov).toFixed(1) + 'x'); else aimFov += (72 - aimFov)*Math.min(1, dt*4);
+  updCamGhost(foot && id === 'trailcam');
+  vm.position.y = -0.27 + Math.sin(bobT*2)*0.008*Math.min(1, P.speed/3);
+  torch.intensity = foot && id === 'flash' && flashOn ? 2.6*(fearLevel > 0.25 && Math.random() < fearLevel*0.35 ? rand(0, 0.3) : 1) : 0;   // it flickers when something is near
+  $('#fear').style.opacity = P.mode === 'scope' ? 0 : fearLevel*0.9;
+  fearLevel = Math.max(0, fearLevel - dt*0.8);
+  vmItems.flash.userData.lens.color.setHex(torch.intensity ? 0xfff6dc : 0x555044);
+  // cryptometer: weird things nearby make it beep faster
+  const l = toLocal(P.x, P.z);
+  let weird = 0.4 + Math.random()*0.3;
+  if (tv && TV_CH[tv.ch].name !== 'off') weird += 2.2/(0.6 + Math.hypot(l.x - tv.x, l.z - tv.z));
+  weird += 1.6/(0.6 + Math.hypot(l.x - (-IW + 0.27), l.z - (REAR - 0.42)));       // the fridge
+  if (gary.vis) weird += 9/(1 + Math.hypot(P.x - gary.x, P.z - gary.z)/7);          // Gary!
+  if (kevin.vis) weird += 6/(1 + Math.hypot(P.x - kevin.x, P.z - kevin.z)/7);
+  if (lakeThing.vis) weird += 7/(1 + Math.hypot(P.x - lakeThing.x, P.z - lakeThing.z)/8);
+  if (LAVA) weird += 1.0/(0.6 + Math.hypot(l.x - (LAVA.x0 + LAVA.x1)/2, l.z - (LAVA.z0 + LAVA.z1)/2));
+  if (Math.random() < dt*0.08) weird += 3;
+  emfLevel = clamp(Math.round(weird), 0, 5);
+  if (foot && id === 'emf') {
+    emfT -= dt;
+    if (emfT <= 0) { emfT = 1.3/(1 + emfLevel*1.2); tone(600 + emfLevel*180, 0.04, 'square', 0.025); }
+    vmItems.emf.userData.bars.forEach((m, i) => m.color.setHex(4 - i < emfLevel ? [0x7fd1c7, 0x7fd1c7, 0xf2c14e, 0xf2c14e, 0xff5a4a][4 - i] : 0x16261f));
+  }
+}
+/* ---------------- Gary ---------------- */
+let photoCount = 0, garyPhotos = 0, bestStars = 0;
+function addPhoto(url, caption, grade, n) {
+  photos.unshift({ url, caption: '#' + n + ': ' + caption, stars: grade ? grade.stars : 0 });
+  if (photos.length > 40) photos.pop();
+  if (grade) {
+    garyPhotos++; bestStars = Math.max(bestStars, grade.stars);
+    BEST[grade.who] = Math.max(BEST[grade.who] || 0, grade.stars);
+    toast('📸 ' + caption);
+  }
+}
+const gary = { g: new THREE.Group(), x: 0, z: 0, yaw: 0, state: 'away', t: 14, target: null, speed: 0, phase: 0, vis: false, lastSeen: null, noticed: false, stepT: 0, legs: [], knees: [], arms: [], fore: [] };
+{
+  const M = buildModel('gary'), N = M.nodes;
+  gary.g.add(M.root);
+  gary.legs = [N['thigh.L'], N['thigh.R']]; gary.knees = [N['knee.L'], N['knee.R']];
+  gary.arms = [N['arm.L'], N['arm.R']]; gary.fore = [N['fore.L'], N['fore.R']];
+  gary.head = N.head; gary.jaw = N.jaw; gary.torso = N.torso;
+  if (gary.torso) gary.torso.rotation.x = 0.14;           // a hunch
+  gary.eyeLight = new THREE.PointLight(0xfff0b0, 0.6, 6, 2); gary.eyeLight.position.set(0, 0.2, 0.32); (gary.head || gary.g).add(gary.eyeLight);
+  gary.g.visible = false; scene.add(gary.g);
+}
+const playerXZ = () => ({ x: camera.position.x, z: camera.position.z });
+function randomWoods(cx, cz, rMin, rMax) {
+  for (let i = 0; i < 40; i++) {
+    const a = Math.random()*TAU, r = rand(rMin, rMax), x = cx + Math.cos(a)*r, z = cz + Math.sin(a)*r;
+    if (Math.hypot(x, z) < WORLD_R - 10 && !onRoad(x, z)) return { x, z };
+  }
+  return { x: cx + rMin, z: cz };
+}
+function whoop(vol) {
+  if (!AC) return; const t = AC.currentTime;
+  for (const [f0, f1, d] of [[260, 190, 0], [300, 170, 0.55]]) {
+    const o = AC.createOscillator(), g = AC.createGain(); o.type = 'sine';
+    o.frequency.setValueAtTime(f0, t + d); o.frequency.exponentialRampToValueAtTime(f1, t + d + 0.45);
+    g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(vol, t + d + 0.08); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.5);
+    o.connect(g); g.connect(master); o.start(t + d); o.stop(t + d + 0.55);
+  }
+}
+function garyFlee(msg) {
+  if (!gary.vis || gary.state === 'flee') return;
+  if (!amHost()) { requestScare('gary'); if (msg) toast(msg); return; }
+  gary.state = 'flee'; gary.t = 4; const pl = nearestPlayer(gary.x, gary.z);
+  const a = Math.atan2(gary.x - pl.x, gary.z - pl.z); gary.target = { x: gary.x + Math.sin(a)*60, z: gary.z + Math.cos(a)*60 };
+  if (msg) toast(msg);
+  thud(0.4, 90);
+}
+function garyNext() {
+  const pl = pickPlayer();
+  const r = Math.random();
+  if (r < 0.55) {                       // sneak up and watch someone from the trees
+    const d = rand(17, 26), a = Math.atan2(gary.x - pl.x, gary.z - pl.z) + rand(-0.6, 0.6);
+    let best = { x: pl.x + Math.sin(a)*d, z: pl.z + Math.cos(a)*d }, bd = 1e9;
+    for (const t of trees) { if (t.prop) continue; const dd = Math.hypot(t.x - best.x, t.z - best.z); if (dd < bd && dd < 6) { bd = dd; const k = Math.hypot(pl.x - t.x, pl.z - t.z); best = { x: t.x - (pl.x - t.x)/k*1.2, z: t.z - (pl.z - t.z)/k*1.2 }; } }
+    gary.state = 'stalk'; gary.target = best; gary.t = 40; gary.watchWho = pl;
+  } else if (r < 0.9 && TRAILCAMS.length) {   // wander past one of your trail cameras
+    const c = TRAILCAMS[Math.floor(Math.random()*TRAILCAMS.length)];
+    gary.state = 'cam'; gary.cam = c; gary.target = { x: c.x + c.dir.x*8 + c.dir.z*6, z: c.z + c.dir.z*8 - c.dir.x*6 }; gary.t = 60;
+  } else { gary.state = 'wander'; gary.target = randomWoods(gary.x, gary.z, 15, 35); gary.t = 25; }
+}
+const G_STATES = ['away', 'wander', 'stalk', 'watch', 'cam', 'flee', 'leave'];
+let fearLevel = 0;
+function updGary(dt) {
+  let speed = 0;
+  if (!amHost()) {                      // somebody else's game runs Gary; follow what they say
+    const n = NET.mo && NET.mo.g;
+    if (n) {
+      const [x, z, yaw, si, vis] = n;
+      gary.state = G_STATES[si] || 'away'; gary.vis = !!vis; gary.g.visible = gary.vis;
+      if (Math.hypot(x - gary.x, z - gary.z) > 6) { gary.x = x; gary.z = z; } else { gary.x += (x - gary.x)*Math.min(1, dt*6); gary.z += (z - gary.z)*Math.min(1, dt*6); }
+      let dy = yaw - gary.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); gary.yaw += dy*Math.min(1, dt*6);
+      speed = gary.state === 'watch' || gary.state === 'away' ? 0 : gary.state === 'flee' ? 8.5 : gary.state === 'stalk' ? 1.9 : 1.4;
+    }
+    if (!gary.vis) return;
+  } else {
+    if (gary.state === 'away') {
+      gary.t -= dt; gary.g.visible = gary.vis = false;
+      if (gary.t <= 0) {
+        const pl = pickPlayer(), sp = randomWoods(pl.x, pl.z, 45, 70); gary.x = sp.x; gary.z = sp.z;
+        gary.vis = gary.g.visible = true; gary.noticed = false; garyNext();
+      }
+      return;
+    }
+    const near = nearestPlayer(gary.x, gary.z);
+    if (gary.state !== 'flee' && near.d < 8.5) garyFlee('...it RAN. That was Gary.');
+    if (gary.state === 'watch') {
+      const w = gary.watchWho || near;
+      gary.t -= dt; gary.yaw = Math.atan2(w.x - gary.x, w.z - gary.z);
+      // he creeps closer whenever you are not looking at him
+      const dW = Math.hypot(w.x - gary.x, w.z - gary.z);
+      const f = new THREE.Vector3(); camera.getWorldDirection(f);
+      const to = V(gary.x - camera.position.x, 1.8 - camera.position.y, gary.z - camera.position.z).normalize();
+      const watched = f.dot(to) > 0.75 && Math.hypot(camera.position.x - w.x, camera.position.z - w.z) < 2;
+      if (!watched && dW > 10.5) { gary.x += (w.x - gary.x)/dW*1.1*dt; gary.z += (w.z - gary.z)/dW*1.1*dt; gary.creep = true; } else gary.creep = false;
+      if (gary.t <= 0) { gary.state = 'leave'; gary.target = randomWoods(gary.x, gary.z, 40, 60); gary.t = 14; }
+    } else {
+      const tg = gary.target, dx = tg.x - gary.x, dz = tg.z - gary.z, dist = Math.hypot(dx, dz);
+      speed = gary.state === 'flee' ? 8.5 : gary.state === 'stalk' ? 1.9 : 1.4;
+      gary.t -= dt;
+      if (dist > 0.4) { gary.yaw = Math.atan2(dx, dz); gary.x += dx/dist*speed*dt; gary.z += dz/dist*speed*dt; }
+      if (dist <= 0.4 || gary.t <= 0) {
+        if (gary.state === 'stalk') { gary.state = 'watch'; gary.t = rand(9, 17); }
+        else if (gary.state === 'cam') { const c = gary.cam; gary.state = 'wander'; gary.target = { x: c.x + c.dir.x*8 - c.dir.z*14, z: c.z + c.dir.z*8 + c.dir.x*14 }; gary.t = 20; }
+        else if (gary.state === 'flee' || gary.state === 'leave') { gary.state = 'away'; gary.t = rand(22, 40); gary.g.visible = gary.vis = false; return; }
+        else garyNext();
+      }
+    }
+  }
+  const pl = playerXZ(), d = Math.hypot(gary.x - pl.x, gary.z - pl.z);
+  // things Gary doesn't like (checked for YOU on every computer)
+  if (gary.state !== 'flee') {
+    if (torch.intensity > 0 && d < 26) {
+      const f = new THREE.Vector3(); camera.getWorldDirection(f);
+      const to = V(gary.x - camera.position.x, 1.6 - camera.position.y, gary.z - camera.position.z).normalize();
+      if (f.dot(to) > 0.93) garyFlee('Gary did NOT like the flashlight.');
+    } else if (van.lights && P.mode === 'drive') {
+      const l = toLocal(gary.x, gary.z); if (l.z < FRONT && l.z > FRONT - 20 && Math.abs(l.x) < 5) garyFlee('The headlights caught something. It bolted.');
+    }
+  }
+  if (gary.state === 'watch' && gary.lastState !== 'watch') whoop(Math.min(0.12, 2.5/(d + 5)));
+  gary.lastState = gary.state;
+  // walk cycle
+  const moving = speed > 0;
+  gary.phase += dt*(moving ? speed*2.4 : 0);
+  const k = moving ? Math.min(1, speed/1.4) : 0, sw = Math.sin(gary.phase);
+  gary.legs[0].rotation.x = sw*0.55*k; gary.legs[1].rotation.x = -sw*0.55*k;
+  gary.knees[0].rotation.x = Math.max(0, -sw)*0.7*k; gary.knees[1].rotation.x = Math.max(0, sw)*0.7*k;
+  gary.arms[0].rotation.x = -sw*0.45*k + (moving ? 0 : Math.sin(performance.now()/900)*0.06); gary.arms[1].rotation.x = sw*0.45*k;
+  gary.fore[0].rotation.x = gary.fore[1].rotation.x = -0.25 - 0.2*k;
+  // the head tilt: not smooth. It snaps. Twitch... twitch.
+  gary.twT = (gary.twT || 0) - dt;
+  if (gary.state === 'watch' && gary.twT <= 0) { gary.twT = rand(0.5, 1.8); gary.tilt = rand(-0.55, 0.55); }
+  if (gary.state !== 'watch') gary.tilt = 0;
+  gary.head.rotation.z += ((gary.tilt || 0) - gary.head.rotation.z)*Math.min(1, dt*25);
+  if (gary.jaw) gary.jaw.rotation.x += ((gary.state === 'watch' && d < 35 ? 0.5 : gary.state === 'flee' ? 0.7 : 0.05) - gary.jaw.rotation.x)*Math.min(1, dt*2);
+  // your heart, when he is close
+  if (d < 32) { gary.hb = (gary.hb || 0) - dt; if (gary.hb <= 0) { gary.hb = 0.45 + d/32*0.9; const v = Math.min(0.35, 4/(d + 6)); thud(v, 55); setTimeout(() => thud(v*0.7, 50), 160); } }
+  fearLevel = Math.max(fearLevel, gary.state === 'watch' ? clamp((35 - d)/25, 0, 1) : clamp((22 - d)/22, 0, 0.6));
+  gary.g.position.set(gary.x, Math.abs(sw)*0.05*k, gary.z); gary.g.rotation.y = gary.yaw;
+  gary.eyeLight.intensity = gary.state === 'watch' ? 0.9 : 0.5;
+  if (moving && d < 30) { gary.stepT -= dt; if (gary.stepT <= 0) { gary.stepT = Math.PI/(speed*2.4); thud(Math.min(0.25, 3/(d + 4)), 70); } }
+  if (!gary.noticed && d < 40) {
+    const f = new THREE.Vector3(); camera.getWorldDirection(f);
+    const to = V(gary.x - camera.position.x, 1.8 - camera.position.y, gary.z - camera.position.z).normalize();
+    if (f.dot(to) > 0.85) { gary.noticed = true; toast(gary.state === 'watch' ? 'Two glowing eyes. Watching you. Camera, quick!' : '...something tall is moving out there.'); }
+  }
+}
+// how good is a monster in this picture? (Gary, Kevin, the Lake Thing, peepers)
+const BEST = { gary: 0, kevin: 0, lake: 0, peeper: 0 };
+const CAPS = {
+  gary:   ['a tall smudge (Gary?)', 'Gary, a bit blurry', 'GARY! Front page material', 'two glowing eyes in the dark'],
+  kevin:  ['a big fluttery blur (Kevin?)', 'Kevin, mid-flap', 'KEVIN THE MOTH! Look at those wings', 'a pale flutter in the dark'],
+  lake:   ['a neck in the lake? (Lake Thing?)', 'the Lake Thing, sort of', 'THE LAKE THING! Disappointed face and all', 'something in the water'],
+  peeper: ['two tiny eyes (a peeper?)', 'peeper eyes in a bush', 'a PEEPER, eyes wide open', 'two tiny eyes (a peeper?)'],
+};
+function monsterViews() {
+  const out = [];
+  if (gary.vis) out.push({ who: 'gary', x: gary.x, y: 1.35, z: gary.z, size: 2.7, running: gary.state === 'flee' });
+  if (kevin.vis) out.push({ who: 'kevin', x: kevin.x, y: kevin.y, z: kevin.z, size: 2.0, running: kevin.state === 'leave', glow: true });
+  if (lakeThing.vis) out.push({ who: 'lake', x: lakeThing.x, y: 1.2*lakeThing.rise, z: lakeThing.z, size: 2.6*lakeThing.rise });
+  for (const pp of PEEPERS) if (pp.g.visible) out.push({ who: 'peeper', x: pp.x, y: pp.y, z: pp.z, size: 1.3, glow: true });
+  return out;
+}
+function gradeAll(cam, kind) {
+  cam.updateMatrixWorld();
+  const cp = cam.getWorldPosition(V());
+  let best = null;
+  for (const m of monsterViews()) {
+    const c = V(m.x, m.y, m.z).project(cam);
+    if (c.z > 1 || Math.abs(c.x) > 1.05 || Math.abs(c.y) > 1.05) continue;
+    const top = V(m.x, m.y + m.size/2, m.z).project(cam), bot = V(m.x, m.y - m.size/2, m.z).project(cam);
+    const frac = Math.abs(top.y - bot.y)/2, dist = Math.hypot(cp.x - m.x, cp.z - m.z);
+    if (dist > 90) continue;
+    let blocked = false;
+    for (const t of trees) {
+      const ax = m.x - cp.x, az = m.z - cp.z, L2 = ax*ax + az*az; const u = ((t.x - cp.x)*ax + (t.z - cp.z)*az)/L2;
+      if (u < 0.05 || u > 0.95) continue;
+      if (Math.hypot(cp.x + ax*u - t.x, cp.z + az*u - t.z) < t.r + 0.15) { blocked = true; break; }
+    }
+    let lit = m.glow || kind === 'nv' || kind === 'trail' || (kind === 'handheld' && dist < 16) || (torch.intensity > 0 && kind === 'handheld');
+    if (van.lights) { const l = toLocal(m.x, m.z); if (l.z < FRONT && l.z > FRONT - 25 && Math.abs(l.x) < 7) lit = true; }
+    if (camp.lit && Math.hypot(m.x - CAMP.x, m.z - CAMP.z) < 12) lit = true;
+    let score = frac*10;
+    if (blocked) score *= 0.45; if (m.running) score *= 0.55; if (!lit) score *= 0.45;
+    const stars = score > 3 ? 3 : score > 1.2 ? 2 : 1;
+    let text = (stars === 1 && !lit ? CAPS[m.who][3] : CAPS[m.who][stars - 1]) + ' ' + '★'.repeat(stars) + '☆'.repeat(3 - stars);
+    if (blocked) text += ' · behind a tree';
+    if (m.running && stars > 1) text += ' · on the move';
+    if (!best || stars > best.stars) best = { stars, text, dist, who: m.who };
+    if (m.who === 'gary') gary.lastSeen = { x: gary.x, z: gary.z, t: performance.now() };
+  }
+  return best;
+}
+function scareMonster(who, msg) {
+  if (who === 'gary') return garyFlee(msg);
+  if (!amHost()) { requestScare(who); if (msg) toast(msg); return; }
+  if (who === 'kevin' && kevin.vis) { kevin.state = 'leave'; kevin.t = 5; }
+  if (who === 'lake' && lakeThing.vis) lakeThing.state = 'sinking';
+  if (msg) toast(msg);
+}
+
+/* ---------------- Kevin, the big moth ---------------- */
+const kevin = { g: new THREE.Group(), x: 0, y: 5, z: 0, yaw: 0, vis: false, state: 'away', t: 35, ph: 0, flap: 0, wings: [], tx: 0, ty: 5, tz: 0 };
+{
+  const M = buildModel('kevin'), N = M.nodes;
+  kevin.g.add(M.root);
+  kevin.wings = [['wingL1', 1], ['wingL2', 1], ['wingR1', -1], ['wingR2', -1]].filter(([n]) => N[n]).map(([n, sx]) => ({ piv: N[n], sx }));
+  kevin.g.visible = false; scene.add(kevin.g);
+}
+function lightTargets() {
+  const out = [];
+  if (van.dome) { const p = rearLamp.getWorldPosition(V()); out.push({ x: p.x, y: p.y + 0.4, z: p.z, w: 1 }); }
+  if (camp.lit) out.push({ x: CAMP.x, y: 2.2, z: CAMP.z, w: 1.5 });
+  for (const pl of allPlayers()) if (pl.fl) out.push({ x: pl.x, y: 2.4, z: pl.z, w: 2 });
+  return out;
+}
+function updKevin(dt) {
+  if (amHost()) {
+    if (kevin.state === 'away') {
+      kevin.t -= dt; kevin.vis = false;
+      if (kevin.t <= 0) { const pl = pickPlayer(), sp = randomWoods(pl.x, pl.z, 35, 55); kevin.x = sp.x; kevin.z = sp.z; kevin.y = 9; kevin.state = 'seek'; kevin.t = rand(45, 70); kevin.vis = true; }
+    } else {
+      kevin.t -= dt;
+      let tx, ty, tz, sp = 4.5;
+      if (kevin.state === 'leave') { const a = Math.atan2(kevin.x, kevin.z); tx = kevin.x + Math.sin(a)*30; tz = kevin.z + Math.cos(a)*30; ty = 16; sp = 7; if (kevin.t <= 0) { kevin.state = 'away'; kevin.t = rand(30, 55); kevin.vis = false; } }
+      else {
+        let best = null, bd = 1e9; for (const L of lightTargets()) { const d = Math.hypot(L.x - kevin.x, L.z - kevin.z)/L.w; if (d < bd && d < 90) { bd = d; best = L; } }
+        kevin.ph += dt*1.3;
+        if (best) { tx = best.x + Math.cos(kevin.ph)*2.6; tz = best.z + Math.sin(kevin.ph)*2.6; ty = best.y + 0.8 + Math.sin(kevin.ph*1.7)*0.6; }
+        else { if (!kevin.wp || Math.hypot(kevin.wp.x - kevin.x, kevin.wp.z - kevin.z) < 2) kevin.wp = randomWoods(kevin.x, kevin.z, 10, 25); tx = kevin.wp.x; tz = kevin.wp.z; ty = 5 + Math.sin(kevin.ph)*1.5; sp = 3; }
+        const near = nearestPlayer(kevin.x, kevin.z); if (near.d < 2.5 && Math.abs(kevin.y - 1.8) < 2.5) { kevin.state = 'leave'; kevin.t = 5; toast('Kevin bonks you with a wing and flutters off.'); }
+        if (kevin.t <= 0) { kevin.state = 'leave'; kevin.t = 5; }
+      }
+      const dx = tx - kevin.x, dy = ty - kevin.y, dz = tz - kevin.z, d = Math.hypot(dx, dy, dz);
+      if (d > 0.05) { const st = Math.min(d, sp*dt); kevin.x += dx/d*st; kevin.y += dy/d*st; kevin.z += dz/d*st; kevin.yaw = Math.atan2(dx, dz); }
+      kevin.y += Math.sin(performance.now()/130)*0.01; // erratic moth bobbing
+    }
+  } else {
+    const n = NET.mo && NET.mo.k;
+    if (n) { const [x, y, z, yaw, vis, st] = n; kevin.vis = !!vis; kevin.state = st || 'seek'; const k = Math.min(1, dt*6); if (Math.hypot(x - kevin.x, z - kevin.z) > 8) { kevin.x = x; kevin.y = y; kevin.z = z; } kevin.x += (x - kevin.x)*k; kevin.y += (y - kevin.y)*k; kevin.z += (z - kevin.z)*k; kevin.yaw = yaw; }
+  }
+  kevin.g.visible = kevin.vis;
+  if (!kevin.vis) return;
+  kevin.flap += dt*16;
+  for (const w of kevin.wings) w.piv.rotation.z = w.sx*(0.25 + Math.sin(kevin.flap)*0.75);
+  kevin.g.position.set(kevin.x, kevin.y, kevin.z); kevin.g.rotation.y = kevin.yaw;
+  { const dk = Math.hypot(kevin.x - camera.position.x, kevin.y - camera.position.y, kevin.z - camera.position.z); if (dk < 12 && Math.sin(kevin.flap) > 0.95) thud(Math.min(0.12, 1/(dk + 2)), 180); if (dk < 15) fearLevel = Math.max(fearLevel, 0.35); }
+  const pl = playerXZ(), d = Math.hypot(kevin.x - pl.x, kevin.z - pl.z);
+  if (!kevin.noticed && d < 25) { kevin.noticed = true; toast('Something huge and fluttery is circling the light...'); }
+  if (kevin.state === 'away') kevin.noticed = false;
+}
+
+/* ---------------- the Lake Thing ---------------- */
+const lakeThing = { g: new THREE.Group(), rise: 0, state: 'under', t: 20, x: LAKE.x, z: LAKE.z, yaw: 0, vis: false, rings: [] };
+{
+  const M = buildModel('lake');
+  lakeThing.g.add(M.root); lakeThing.head = M.nodes.head; lakeThing.jaw = M.nodes.jaw;
+  lakeThing.g.position.set(LAKE.x, -3, LAKE.z); lakeThing.g.visible = false; scene.add(lakeThing.g);
+  for (let i = 0; i < 3; i++) { const r = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.0, 32), basic(0x9fb0c8, { transparent:true, opacity:0, side:THREE.DoubleSide, depthWrite:false })); r.rotation.x = -Math.PI/2; scene.add(r); lakeThing.rings.push(r); }
+}
+function updLake(dt) {
+  const L = lakeThing;
+  if (amHost()) {
+    const near = nearestPlayer(LAKE.x, LAKE.z);
+    if (L.state === 'under') { L.t -= dt; L.rise = Math.max(0, L.rise - dt*0.5); if (L.t <= 0 && near.d < 75) { const a = rand(0, TAU), r = rand(0, LAKE.r*0.55); L.x = LAKE.x + Math.cos(a)*r; L.z = LAKE.z + Math.sin(a)*r; L.state = 'rising'; } else if (L.t <= 0) L.t = 5; }
+    else if (L.state === 'rising') { L.rise = Math.min(1, L.rise + dt*0.3); if (L.rise >= 1) { L.state = 'up'; L.t = rand(12, 20); } }
+    else if (L.state === 'up') { L.t -= dt; if (L.t <= 0) L.state = 'sinking'; }
+    else if (L.state === 'sinking') { L.rise = Math.max(0, L.rise - dt*0.6); if (L.rise <= 0) { L.state = 'under'; L.t = rand(25, 45); } }
+    const np = nearestPlayer(L.x, L.z);
+    if ((L.state === 'up' || L.state === 'rising') && np.d < 8) { L.state = 'sinking'; toast('It sinks back under. Too close.'); }
+    L.yaw += (Math.atan2(np.x - L.x, np.z - L.z) - L.yaw)*Math.min(1, dt*0.8);
+  } else {
+    const n = NET.mo && NET.mo.l;
+    if (n) { const [rise, yaw, x, z, st] = n; L.rise += (rise - L.rise)*Math.min(1, dt*5); L.yaw = yaw; L.x = x; L.z = z; L.state = st || 'under'; }
+  }
+  L.vis = L.rise > 0.3;
+  L.g.visible = L.rise > 0.02;
+  L.g.position.set(L.x, -2.9 + L.rise*2.9, L.z); L.g.rotation.y = L.yaw;
+  if (L.head) L.head.rotation.x = Math.sin(performance.now()/2200)*0.12 + 0.15;
+  if (L.jaw) L.jaw.rotation.x = L.rise > 0.5 ? 0.35 + Math.sin(performance.now()/700)*0.12 : 0.05;
+  if (L.state === 'rising' && L.lastState !== 'rising' && AC) { const d0 = Math.hypot(L.x - camera.position.x, L.z - camera.position.z); const v = Math.min(0.12, 6/(d0 + 10)); const t = AC.currentTime;
+    const o = AC.createOscillator(), g = AC.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(70, t); o.frequency.linearRampToValueAtTime(52, t + 2.4);
+    const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 300; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.6);
+    o.connect(f); f.connect(g); g.connect(master); o.start(t); o.stop(t + 2.7); }
+  L.lastState = L.state;
+  if (L.vis) fearLevel = Math.max(fearLevel, clamp((30 - Math.hypot(L.x - camera.position.x, L.z - camera.position.z))/30, 0, 0.6));
+  const t = performance.now()/1000;
+  L.rings.forEach((r, i) => { const k = ((t*0.35 + i/3) % 1); r.position.set(L.x, 0.05, L.z); r.scale.setScalar(0.6 + k*3.5); r.material.opacity = L.g.visible ? (1 - k)*0.35 : 0; });
+  // flashlight on it from YOUR computer
+  if (L.vis && torch.intensity > 0) {
+    const d = Math.hypot(L.x - camera.position.x, L.z - camera.position.z);
+    const f = new THREE.Vector3(); camera.getWorldDirection(f);
+    const to = V(L.x - camera.position.x, 1.2 - camera.position.y, L.z - camera.position.z).normalize();
+    if (d < 30 && f.dot(to) > 0.95 && L.state !== 'sinking') scareMonster('lake', 'The Lake Thing squints at your flashlight and sinks, disappointed.');
+  }
+  if (L.vis && !L.noticed) { const pl = playerXZ(); if (Math.hypot(L.x - pl.x, L.z - pl.z) < 45) { L.noticed = true; toast('Something is rising out of the lake...'); } }
+  if (!L.vis) L.noticed = false;
+}
+
+/* ---------------- peepers: tiny eyes in the bushes ---------------- */
+function seeded(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0)/4294967296; }; }
+const PEEPERS = [];
+{
+  const R = seeded(77), eyeM = basic(0xd8ff7a);
+  for (let i = 0; i < 16; i++) {
+    let x, z, n = 0; do { const a = R()*TAU, r = RING_R + (R() < 0.5 ? -1 : 1)*(RING_W/2 + 4 + R()*28); x = Math.cos(a)*r; z = Math.sin(a)*r; } while ((inLake(x, z) || !isClear(x, z)) && ++n < 20);
+    const g = buildModel('peeper').root, y = 0.45; g.position.set(x, 0, z); g.scale.setScalar(0.9 + R()*0.5);
+    scene.add(g); PEEPERS.push({ g, x, y, z, seed: R()*100, was: false });
+  }
+}
+function updPeepers() {
+  const t = performance.now()/1000, pl = playerXZ();
+  for (const p of PEEPERS) {
+    const on = Math.sin(t*0.25 + p.seed) > -0.1 && Math.sin(t*2.7 + p.seed*3) > -0.93;
+    const near = Math.hypot(p.x - pl.x, p.z - pl.z) < 7;
+    if (p.g.visible && near && AC) { tone(2400, 0.03, 'square', 0.015); tone(2900, 0.03, 'square', 0.012, 0.05); }   // a tiny chitter as it ducks
+    p.g.visible = on && !near;
+    p.g.lookAt(camera.position.x, 0, camera.position.z);
+  }
+}
+
+/* ---------------- Gary's folded socks (collectibles) ---------------- */
+const SOCKS = [];
+let socksGot = 0;
+const camsChecked = new Set();
+{
+  const R = seeded(4242), cols = [[0xc23a2a, 0xece6d6], [0x3f6f6a, 0xe9dfc4], [0xc9a24a, 0x3a2a1a], [0x6a4a8a, 0xece6d6]];
+  for (let i = 0; i < 9; i++) {
+    let x, z, n = 0; do { const a = R()*TAU, r = 18 + R()*(WORLD_R - 40); x = Math.cos(a)*r; z = Math.sin(a)*r; } while ((onRoad(x, z) || inLake(x, z) || !isClear(x, z)) && ++n < 30);
+    const g = new THREE.Group(); g.position.set(x, 0.04, z); g.rotation.y = R()*TAU;
+    const [a, b] = cols[i % cols.length];
+    for (let k = 0; k < 3; k++) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.035, 0.12), basic(k % 2 ? b : a)); m.position.y = k*0.035; g.add(m); }
+    scene.add(g); SOCKS.push({ g, got: false });
+  }
+}
+
+/* ---------------- Rick's list (goals) ---------------- */
+const GOALS = [
+  { text: 'Photograph Gary (2 stars or better)', done: () => BEST.gary >= 2 },
+  { text: 'Photograph Kevin the moth (he loves lights: try the campfire)', done: () => BEST.kevin >= 1 },
+  { text: 'Find the lake (north-west, see the map) and photograph the Lake Thing', done: () => BEST.lake >= 1 },
+  { text: 'Snap a peeper (tiny eyes in the bushes)', done: () => BEST.peeper >= 1 },
+  { text: 'Set up all 4 trail cams in the woods (gear slot 4, look where it should point and click)', done: () => camsSetUpMost >= 4 },
+  { text: 'Pull a trail cam card with a monster on it', done: () => monsterCard },
+  { text: 'Find 6 of Gary\'s folded socks', done: () => socksGot >= 6 },
+];
+const goalDone = GOALS.map(() => false);
+let allDoneShown = false;
+function updGoalsHUD() {
+  GOALS.forEach((g, i) => { if (!goalDone[i] && g.done()) { goalDone[i] = true; toast('✔ ' + g.text); tone(660, 0.1, 'triangle', 0.05); tone(990, 0.15, 'triangle', 0.05, 0.12); } });
+  const next = GOALS.find((g, i) => !goalDone[i]);
+  setText('goal', next ? 'GOAL · ' + next.text + (next.text.includes('socks') ? ' (' + socksGot + '/6)' : '') : 'All done! Case closed. (For now.)');
+  if (!next && !allDoneShown) { allDoneShown = true; setTimeout(() => openNote('THE PINE HOLLOW GAZETTE', 'LOCAL VAN TEAM PROVES EVERYTHING\n\nGary: real. Kevin: real, and frankly enormous. The Lake Thing: "disappointed, but real."\nThe peepers declined to comment.\n\nExperts call the photos "surprisingly not blurry."\nRick has asked for his socks back.'), 1500); }
+}
+
+/* ---------------- warmth: the van is cozy, outside is cold ---------------- */
+let cozy = 0, breathT = 0, freezeT = 0;
+const breath = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(64, 64, (g, w, h) => { const gr = g.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, 'rgba(235,240,250,.8)'); gr.addColorStop(1, 'rgba(235,240,250,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }).tex, transparent: true, depthWrite: false, opacity: 0 }));
+breath.position.set(0, -0.12, -0.5); breath.scale.set(0.35, 0.25, 1); camera.add(breath);
+function updWarmth(dt) {
+  const l = toLocal(P.x, P.z);
+  const inVan = (P.mode === 'foot' && insideVan(l)) || P.mode === 'drive' || P.mode === 'ride' || P.mode === 'sit' || (P.mode === 'scope' && !P.roof);
+  const fire = (camp.lit && Math.hypot(P.x - CAMP.x, P.z - CAMP.z) < 5) || TOWN_LIGHTS.some(L => L.getWorldPosition(V()).distanceTo(V(P.x, 1.5, P.z)) < 5);   // the campfire, or a warm porch light in town
+  let rate = inVan ? (heater.on ? 9 : 3) : fire ? 7 : -(P.roof ? 1.5 : 0.95)*(P.coffee > 0 ? 0.5 : 1);
+  P.warm = clamp(P.warm + rate*dt, 0, 100);
+  cozy += ((inVan ? 1 : 0) - cozy)*Math.min(1, dt*3);
+  // from outside, the lit van's windows glow warm in the fog; from inside they stay clear
+  if (truckMats.window) { const glow = van.dome && !inVan; truckMats.window.color.setHex(glow ? 0xffc27a : 0x9fc3d6); truckMats.window.opacity = glow ? 0.34 : 0.18; }
+  const scope = P.mode === 'scope';
+  $('#gradeWarm').style.opacity = scope ? 0 : cozy*0.65;
+  $('#gradeCold').style.opacity = scope ? 0 : (1 - cozy);
+  $('#frost').style.opacity = scope ? 0 : clamp((40 - P.warm)/40, 0, 1)*(1 - cozy*0.6);
+  const bars = Math.round(P.warm/20);
+  setText('warm', '🌡 ' + '▮'.repeat(bars) + '▯'.repeat(5 - bars) + ' ' + (P.warm > 70 ? 'warm' : P.warm > 40 ? 'chilly' : P.warm > 0 ? 'cold' : 'FREEZING'));
+  $('#warm').classList.toggle('cold', P.warm <= 40);
+  // your breath shows outside
+  breathT -= dt;
+  if (!inVan && P.mode === 'foot' && breathT <= 0) { breathT = P.warm < 30 ? 1.4 : 2.4; breath.material.opacity = 0.55; }
+  breath.material.opacity = Math.max(0, breath.material.opacity - dt*0.6); breath.position.y = -0.12 + (0.55 - breath.material.opacity)*0.15;
+  if (P.warm <= 0) { freezeT -= dt; if (freezeT <= 0) { freezeT = 12; toast('You\'re freezing! Get back to the warm van (or a campfire).'); } shake = Math.max(shake, 0.05); }
+  if (AC && windGain) {
+    windGain.gain.setTargetAtTime(inVan ? 0.01 : 0.05 + Math.max(0, Math.sin(performance.now()/3100))*0.04, AC.currentTime, 0.4);
+    if (!inVan && Math.random() < dt*0.03) { tone(410, 0.25, 'sine', 0.025); tone(370, 0.35, 'sine', 0.025, 0.35); }  // an owl, somewhere
+  }
+  // the way home: how far the van is when you're out in the fog
+  const dv = Math.hypot(van.x - P.x, van.z - P.z);
+  const showDir = !inVan && P.mode === 'foot' && dv > 16;
+  $('#vanDir').hidden = !showDir;
+  if (showDir) {
+    const ang = Math.atan2(van.x - P.x, van.z - P.z), rel = ang - (P.yaw + Math.PI);
+    $('#vanDir i').style.transform = 'rotate(' + (-rel) + 'rad)';
+    setText('vanDirTxt', 'VAN · ' + Math.round(dv) + ' m');
+  }
+}
+
+/* ---------------- multiplayer: everyone who has this page open ---------------- */
+const NET = { status: 'checking', room: null, user: null, color: '#f2c14e', peers: [], av: new Map(), names: {}, sendT: 0, scN: 0, scK: '', rqN: 0, rqA: '', lastSc: {}, lastRq: {}, mo: null, vanState: null, vanAt: 0, nameT: 0 };
+(async () => {
+  const C = window.claude; if (!C || !C.use) { NET.status = 'nowhere'; return; }
+  try { NET.user = await C.use('user'); } catch (e) {}
+  try { NET.room = await C.use('room'); } catch (e) {}
+  if (!NET.room) { NET.status = 'blocked'; return; }
+  NET.status = 'connecting';
+  NET.room.onConnection(c => { NET.status = c ? 'online' : 'connecting'; }, e => { NET.status = e && (e.code === 'not_granted' || e.code === 'revoked') ? 'blocked' : 'offline'; });
+  if (NET.user) { try { const me = await NET.user.me(); if (me && me.color) NET.color = me.color; } catch (e) {} }
+  NET.room.presence({ who: { c: NET.color, t: Date.now() } }).catch(() => {});
+  NET.room.onPeers(ch => { NET.peers = ch.peers; }, () => { NET.peers = []; NET.status = 'offline'; });
+})();
+const myPeer = () => { const m = NET.peers.find(p => p.sameTab); return m ? m.peer : null; };
+function others() {
+  const out = [];
+  for (const p of NET.peers) if (!p.sameTab && p.kind === 'viewer' && p.presence && p.presence.on) { const a = NET.av.get(p.peer); out.push({ peer: p.peer, by: p.by, pr: p.presence, color: (p.presence.who && p.presence.who.c) || '#7fd1c7', wx: a ? a.wx : 0, wz: a ? a.wz : 0, a }); }
+  return out;
+}
+function amHost() {
+  const me = myPeer(); if (!NET.room || !me) return true;
+  let host = ui === 'title' ? null : me;
+  for (const o of others()) if (host === null || o.peer < host) host = o.peer;
+  return host === me || host === null;
+}
+function someoneDriving() { const d = others().find(o => o.pr.p && o.pr.p.m === 'drive'); return d ? (NET.names[d.by] || 'a friend') : null; }
+function keeperPeer() {
+  if (P.mode === 'drive') return myPeer();
+  const d = others().find(o => o.pr.p && o.pr.p.m === 'drive'); if (d) return d.peer;
+  const me = myPeer(); let host = ui === 'title' ? null : me; for (const o of others()) if (host === null || o.peer < host) host = o.peer; return host;
+}
+function amKeeper() { const me = myPeer(); if (!NET.room || !me) return true; const k = keeperPeer(); return !k || k === me; }
+function applyAction(a) {
+  if (a === 'rear') { van.rearT = van.rearT ? 0 : 1; thud(0.3, 300); if (van.rearT) for (const d of rearDoors) d.mv = rand(3.2, 4.2); }
+  else if (a === 'dome') van.dome = !van.dome;
+  else if (a === 'heater') heater.on = !heater.on;
+  else if (a === 'fire') camp.lit = !camp.lit;
+}
+function vanAction(a) { if (amKeeper()) applyAction(a); else { NET.rqN++; NET.rqA = a; sendPresence(true); } }
+function requestScare(who) { NET.scN++; NET.scK = who; sendPresence(true); }
+function followVan(dt) {
+  const v = NET.vanState; if (!v) return;
+  const age = Math.min(1, (performance.now() - NET.vanAt)/1000), k = Math.min(1, dt*8);
+  const tx = v.x - Math.sin(v.h)*v.sp*age, tz = v.z - Math.cos(v.h)*v.sp*age;
+  if (Math.hypot(tx - van.x, tz - van.z) > 8) { van.x = tx; van.z = tz; van.heading = v.h; }
+  van.x += (tx - van.x)*k; van.z += (tz - van.z)*k;
+  let dh = v.h - van.heading; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); van.heading += dh*k;
+  van.speed = v.sp; van.steer = v.st; van.braking = !!v.br;
+  if (v.rt !== van.rearT) { van.rearT = v.rt; thud(0.3, 300); if (van.rearT) for (const d of rearDoors) d.mv = rand(3.2, 4.2); }
+  van.lights = !!v.li; van.dome = !!v.dm; heater.on = !!v.ht; camp.lit = !!v.cf;
+}
+const r2 = v => Math.round(v*100)/100;
+function sendPresence(now) {
+  if (!NET.room || ui === 'title') return;
+  if (!now && performance.now() - NET.sendT < 100) return;
+  NET.sendT = performance.now();
+  const l = toLocal(P.x, P.z);
+  const inV = (P.mode === 'foot' && insideVan(l)) || P.mode === 'drive' || P.mode === 'ride' || P.mode === 'sit' || (P.mode === 'scope' && !P.roof);
+  const pr = { on: 1,
+    p: { m: P.mode, x: r2(P.x), z: r2(P.z), y: r2(P.y), yaw: r2(inV ? P.yaw - van.heading : P.yaw), pi: r2(P.pitch), iv: inV ? 1 : 0, lx: r2(l.x), lz: r2(l.z), fl: torch.intensity > 0 ? 1 : 0, w: Math.round(P.warm) },
+    sc: { n: NET.scN, k: NET.scK }, rq: { n: NET.rqN, a: NET.rqA },
+    best: BEST, v: null, mo: null, tc: TRAILCAMS.map(c => [r2(c.x), r2(c.y), r2(c.z), r2(c.yaw)]) };
+  if (amKeeper()) pr.v = { x: r2(van.x), z: r2(van.z), h: r2(van.heading), sp: r2(van.speed), st: r2(van.steer), br: van.braking ? 1 : 0, rt: van.rearT, li: van.lights ? 1 : 0, dm: van.dome ? 1 : 0, ht: heater.on ? 1 : 0, cf: camp.lit ? 1 : 0 };
+  if (amHost()) pr.mo = { g: [r2(gary.x), r2(gary.z), r2(gary.yaw), Math.max(0, G_STATES.indexOf(gary.state)), gary.vis ? 1 : 0], k: [r2(kevin.x), r2(kevin.y), r2(kevin.z), r2(kevin.yaw), kevin.vis ? 1 : 0, kevin.state], l: [r2(lakeThing.rise), r2(lakeThing.yaw), r2(lakeThing.x), r2(lakeThing.z), lakeThing.state] };
+  NET.room.presence(pr).catch(() => {});
+}
+function makeAvatar(color) {
+  const coatM = new THREE.MeshLambertMaterial({ color: new THREE.Color(color) }), hatM = new THREE.MeshLambertMaterial({ color: new THREE.Color(color).multiplyScalar(0.6) });
+  const M = buildModel('player', mn => mn === 'coat' ? coatM : mn === 'coatdark' ? hatM : null);
+  const g = new THREE.Group(); g.add(M.root); M.root.rotation.y = Math.PI;
+  const beam = new THREE.Mesh(new THREE.ConeGeometry(1.2, 6, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff1c0, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+  beam.rotation.x = Math.PI/2; beam.position.set(0.25, 1.35, -3.1); beam.visible = false; g.add(beam);
+  const lc = document.createElement('canvas'); lc.width = 256; lc.height = 48;
+  const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(lc), transparent: true, depthTest: false }));
+  label.scale.set(1.6, 0.3, 1); label.position.y = 2.15; g.add(label);
+  scene.add(g);
+  return { g, beam, lc, label, name: null, wx: 0, wz: 0, wy: 0, yaw: 0, init: false, nodes: M.nodes, walk: 0 };
+}
+function setLabel(a, name, color) {
+  if (a.name === name) return; a.name = name;
+  const g = a.lc.getContext('2d'); g.clearRect(0, 0, 256, 48);
+  g.font = '28px monospace'; g.textAlign = 'center'; const w = Math.min(250, g.measureText(name).width + 20);
+  g.fillStyle = 'rgba(7,11,20,.7)'; g.fillRect(128 - w/2, 6, w, 36); g.fillStyle = color; g.fillText(name, 128, 34);
+  a.label.material.map.needsUpdate = true;
+}
+// a line in the top right that says whether multiplayer is working, and why not
+function netStatusLine(dt, os) {
+  NET.stT = (NET.stT || 0) - dt; if (dt && NET.stT > 0) return; NET.stT = 0.5;
+  const msg = {
+    checking: 'Multiplayer: checking...',
+    nowhere: 'Multiplayer: off (open the game on claude.ai, not as a saved file)',
+    blocked: 'Multiplayer: not available for this account here (signed out, or opened from a public link)',
+    connecting: 'Multiplayer: connecting...',
+    offline: 'Multiplayer: lost connection (reload to retry)',
+    online: os.length ? 'Multiplayer: online · ' + (os.length + 1) + ' players' : 'Multiplayer: online · just you. Share this page (Share button) so friends can join',
+  }[NET.status] || '';
+  let el = $('#netStatus');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'netStatus';
+    el.style.cssText = 'position:absolute;right:max(16px,env(safe-area-inset-right,0px));top:calc(14px + env(safe-area-inset-top,0px));font-size:16px;max-width:min(420px,60vw);text-align:right';
+    $('#players').before(el); $('#players').style.top = 'calc(38px + env(safe-area-inset-top,0px))';
+  }
+  el.textContent = msg;
+  el.style.color = NET.status === 'online' ? 'var(--teal)' : 'var(--dim)';
+}
+function updNet(dt) {
+  sendPresence(false);
+  if (!NET.room) { netStatusLine(dt, []); return; }
+  const me = myPeer(), seen = new Set();
+  const os = others();
+  // names, every few seconds
+  NET.nameT -= dt;
+  if (NET.nameT <= 0 && NET.user) { NET.nameT = 3; const ids = os.map(o => o.by).filter(Boolean); if (ids.length) NET.user.profiles(ids).then(ps => { for (const id in ps) NET.names[id] = ps[id].name || ''; }).catch(() => {}); }
+  // whoever runs the monsters / the van
+  const hostPeer = os.find(o => o.pr.mo);
+  NET.mo = !amHost() && hostPeer ? hostPeer.pr.mo : null;
+  const kp = keeperPeer(), keeper = os.find(o => o.peer === kp);
+  if (keeper && keeper.pr.v && keeper.pr.v !== NET.vanState) { NET.vanState = keeper.pr.v; NET.vanAt = performance.now(); }
+  for (const o of os) {
+    seen.add(o.peer);
+    // requests and scares from other players
+    const rq = o.pr.rq, sc = o.pr.sc;
+    if (rq && NET.lastRq[o.peer] === undefined) NET.lastRq[o.peer] = rq.n;
+    if (sc && NET.lastSc[o.peer] === undefined) NET.lastSc[o.peer] = sc.n;
+    if (rq && rq.n > NET.lastRq[o.peer]) { NET.lastRq[o.peer] = rq.n; if (amKeeper()) applyAction(rq.a); }
+    if (sc && sc.n > NET.lastSc[o.peer]) { NET.lastSc[o.peer] = sc.n; if (amHost()) scareMonster(sc.k); }
+    // their avatar
+    let a = NET.av.get(o.peer);
+    if (!a) { a = makeAvatar(o.color); NET.av.set(o.peer, a); toast((NET.names[o.by] || 'A friend') + ' joined the hunt.'); }
+    const pp = o.pr.p; if (!pp) continue;
+    let x = pp.x, z = pp.z, y = pp.y, yaw = pp.yaw;
+    if (pp.m === 'drive') { const w = toWorld(-0.7, SEAT_Z); x = w.x; z = w.z; y = FLOOR_Y; yaw = van.heading; }
+    else if (pp.m === 'ride') { const w = toWorld(0.7, SEAT_Z); x = w.x; z = w.z; y = FLOOR_Y; yaw = van.heading; }
+    else if (pp.iv) { const w = toWorld(pp.lx, pp.lz); x = w.x; z = w.z; yaw = pp.yaw + van.heading; }
+    const k = Math.min(1, dt*10);
+    if (!a.init || Math.hypot(x - a.wx, z - a.wz) > 10) { a.wx = x; a.wz = z; a.wy = y; a.yaw = yaw; a.init = true; }
+    a.wx += (x - a.wx)*k; a.wz += (z - a.wz)*k; a.wy += (y - a.wy)*k;
+    let dy = yaw - a.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); a.yaw += dy*k;
+    const moved = Math.hypot(x - a.wx, z - a.wz);
+    a.walk += Math.min(moved*6, 0.4); const sw = Math.sin(a.walk*2)*Math.min(1, moved*12);
+    if (a.nodes['leg.L']) { a.nodes['leg.L'].rotation.x = sw*0.6; a.nodes['leg.R'].rotation.x = -sw*0.6; a.nodes['arm.L'].rotation.x = -sw*0.5; a.nodes['arm.R'].rotation.x = sw*0.5; }
+    if (a.nodes.head) a.nodes.head.rotation.x = -(pp.pi || 0)*0.6;
+    a.g.position.set(a.wx, a.wy - (pp.m === 'drive' || pp.m === 'ride' || pp.m === 'sit' ? 0.35 : 0), a.wz); a.g.rotation.y = a.yaw;
+    a.beam.visible = !!pp.fl; a.beam.rotation.x = Math.PI/2 + (pp.pi || 0);
+    setLabel(a, NET.names[o.by] || 'Friend', o.color);
+    const tcs = Array.isArray(o.pr.tc) ? o.pr.tc.slice(0, 4) : [];
+    a.cams = a.cams || [];
+    while (a.cams.length > tcs.length) scene.remove(a.cams.pop());
+    while (a.cams.length < tcs.length) { const g = buildModel('trailcam').root; scene.add(g); a.cams.push(g); }
+    tcs.forEach((q, k) => { a.cams[k].position.set(+q[0] || 0, +q[1] || 1, +q[2] || 0); a.cams[k].rotation.y = +q[3] || 0; });
+  }
+  for (const [peer, a] of NET.av) if (!seen.has(peer)) { scene.remove(a.g); (a.cams || []).forEach(c => scene.remove(c)); NET.av.delete(peer); toast((a.name || 'A friend') + ' left.'); }
+  // who's here (top right)
+  NET.listT = (NET.listT || 0) - dt;
+  if (NET.listT <= 0) {
+    NET.listT = 0.5;
+    const where = pp => !pp ? '' : pp.m === 'drive' ? 'driving' : pp.m === 'ride' ? 'riding shotgun' : pp.m === 'scope' ? 'on the roof cam' : pp.iv ? 'in the van' : pp.y > 2 ? 'on the roof' : 'outside';
+    const el = $('#players'); el.textContent = '';
+    netStatusLine(0, os); if (!os.length) return;
+    const row = (name, color, txt) => { const d = document.createElement('div'); d.className = 'pl'; const s = document.createElement('span'); s.textContent = name + ' · ' + txt; const dot = document.createElement('i'); dot.className = 'dot'; dot.style.background = color; d.append(s, dot); el.append(d); };
+    row('You', NET.color, P.mode === 'drive' ? 'driving' : P.mode === 'ride' ? 'riding shotgun' : insideVan(toLocal(P.x, P.z)) ? 'in the van' : P.roof ? 'on the roof' : 'outside');
+    for (const o of os) row(NET.names[o.by] || 'Friend', o.color, where(o.pr.p) + (o.pr.p && o.pr.p.w < 25 ? ' · freezing' : ''));
+  }
+}
+const nearestPlayer = (x, z) => { let best = { x: camera.position.x, z: camera.position.z, d: 1e9 }; for (const p of allPlayers()) { const d = Math.hypot(p.x - x, p.z - z); if (d < best.d) best = { x: p.x, z: p.z, d }; } return best; };
+function allPlayers() {
+  const out = [];
+  if (ui !== 'title') out.push({ x: camera.position.x, z: camera.position.z, fl: torch.intensity > 0 });
+  for (const o of others()) if (o.a && o.a.init) out.push({ x: o.a.wx, z: o.a.wz, fl: !!(o.pr.p && o.pr.p.fl) });
+  if (!out.length) out.push({ x: van.x, z: van.z, fl: false });
+  return out;
+}
+const pickPlayer = () => { const a = allPlayers(); return a[Math.floor(Math.random()*a.length)]; };
+
+/* ---------------- camera feeds ---------------- */
+const feedCanvas = document.createElement('canvas'); feedCanvas.width = 384; feedCanvas.height = 216;
+function renderFeed(rt, cam, nv) {
+  const hi = hemi.intensity, fd = scene.fog.density;
+  if (nv) { hemi.intensity = 2.8; scene.fog.density = 0.007; }
+  const vis = liveScreens.map(m => m.visible); liveScreens.forEach(m => m.visible = false);
+  const vmv = vm.visible; vm.visible = false;
+  renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(null);
+  liveScreens.forEach((m, i) => m.visible = vis[i]); vm.visible = vmv;
+  hemi.intensity = hi; scene.fog.density = fd;
+}
+function feedPhoto(cam, nv, stamp) {
+  renderFeed(shotRT, cam, nv);
+  const w = 384, h = 216, buf = new Uint8Array(w*h*4);
+  renderer.readRenderTargetPixels(shotRT, 0, 0, w, h, buf);
+  const g = feedCanvas.getContext('2d'), img = g.createImageData(w, h);
+  for (let y = 0; y < h; y++) img.data.set(buf.subarray((h - 1 - y)*w*4, (h - y)*w*4), y*w*4);
+  g.putImageData(img, 0, 0);
+  if (nv) { g.globalCompositeOperation = 'multiply'; g.fillStyle = '#9cff9c'; g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'source-over'; }
+  g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, h - 22, w, 22); g.fillStyle = '#e9f5e9'; g.font = '13px monospace'; g.fillText(stamp, 8, h - 7);
+  return feedCanvas.toDataURL('image/jpeg', 0.75);
+}
+let feedTick = 0;
+function updFeeds(dt) {
+  feedTick++;
+  const l = toLocal(P.x, P.z), near = Math.abs(l.x) < HW + 2 && l.z > FRONT - 2 && l.z < REAR + 3;
+  // the roof camera: the monitor shows what it sees
+  periHead.updateMatrixWorld(true);
+  periCam.position.copy(V(0, 0, -0.3).applyMatrix4(periHead.matrixWorld));
+  periCam.rotation.set(P.mode === 'scope' ? P.sPitch + van.pitch*0.5 : -0.05, van.heading + periHead.rotation.y, 0);
+  if (P.mode === 'scope') periCam.fov = P.sFov; else periCam.fov = 55; periCam.updateProjectionMatrix();
+  const CH = tv ? TV_CH[tv.ch] : null;
+  if ((near || P.mode === 'sit') && feedTick % 4 === 0 && (periScreen || (CH && CH.roof))) renderFeed(periRT, periCam, P.nv);
+  if (periScreen) { periScreen.mat.map = periRT.texture; periScreen.mat.color.setHex(P.nv ? 0xa8ffa8 : 0xffffff); periScreen.mat.needsUpdate = true; if (feedTick % 6 === 0) overlay(periScreen, ['ROOF CAM · ' + (P.mode === 'scope' ? 'MANUAL' : 'AUTO SWEEP'), clock()], true); }
+  const camFeed = CH && CH.cam !== undefined ? camByN(CH.cam + 1) : null;
+  if (camFeed && (near || P.mode === 'sit') && feedTick % 4 === 2) renderFeed(tvRT, camFeed.cam, true);
+  if (CH && CH.name === 'Cryptid News 5' && Math.floor(tv.t/9) % 6 === 1 && (near || P.mode === 'sit') && feedTick % 4 === 2) { aimNewsCam(tv.t); renderFeed(tvRT, newsCam, false); }
+  if (trackScreen && feedTick % 8 === 0) drawTracker(trackScreen.g, trackScreen.w, trackScreen.h, true), trackScreen.tex.needsUpdate = true;
+}
+// a little map of the area: van, trail cams, last place Gary was seen
+function drawTracker(g, w, h, small) {
+  g.fillStyle = small ? '#06100d' : '#d8cfb0'; g.fillRect(0, 0, w, h);
+  const cx = w/2, cy = h/2 + (small ? 6 : 0), sc = (Math.min(w, h)/2 - (small ? 10 : 24))/(WORLD_R - 20);
+  const P2 = (x, z) => [cx + x*sc, cy + z*sc];
+  g.strokeStyle = small ? '#1f4a3a' : '#7a5a3a'; g.lineWidth = small ? 2 : 5;
+  g.beginPath(); g.arc(cx, cy, RING_R*sc, 0, TAU); g.stroke();
+  g.beginPath(); g.moveTo(...P2(-RING_R, 0)); g.lineTo(...P2(RING_R, 0)); g.stroke();
+  const ink = small ? '#7fd1c7' : '#2b2519';
+  g.font = small ? '11px monospace' : "16px 'Special Elite', Georgia, serif"; g.fillStyle = ink;
+  g.fillText(small ? 'TRACKER' : 'PINE HOLLOW', 8, small ? 14 : 26);
+  { const [lx, lz] = P2(LAKE.x, LAKE.z); g.fillStyle = small ? '#123048' : '#3b6fa0'; g.beginPath(); g.arc(lx, lz, LAKE.r*sc, 0, TAU); g.fill(); if (!small) { g.fillStyle = ink; g.fillText('lake', lx + LAKE.r*sc + 4, lz + 4); } }
+  for (const o of others()) { const [ox, oz] = P2(o.wx, o.wz); g.fillStyle = o.color; g.beginPath(); g.arc(ox, oz, small ? 3 : 5, 0, TAU); g.fill();
+    for (const q of (Array.isArray(o.pr.tc) ? o.pr.tc : [])) { const [cx2, cz2] = P2(+q[0] || 0, +q[2] || 0); g.fillRect(cx2 - 3, cz2 - 3, 6, 6); } }
+  { const [tx0, tz0] = P2(TOWN.x0, TOWN.z0), [tx1, tz1] = P2(TOWN.x1, TOWN.z1); g.fillStyle = small ? '#2a2a24' : '#8a7a5a'; g.fillRect(tx0, tz0, tx1 - tx0, tz1 - tz0); g.fillStyle = ink; g.fillText(small ? 'TOWN' : 'Pine Hollow (town)', tx0, tz0 - 4); }
+  for (const L of LANDMARKS) { const [lx, lz] = P2(L.x, L.z); g.fillStyle = small ? '#9a8a6a' : '#5a3a2a'; g.fillRect(lx - 3, lz - 3, 6, 6); if (!small) { g.fillStyle = ink; g.fillText(L.label, lx + 6, lz + 4); } }
+  const [kx, kz] = P2(CAMP.x, CAMP.z); g.fillStyle = small ? '#5a6a3a' : '#6b7a3a'; g.beginPath(); g.moveTo(kx, kz - 7); g.lineTo(kx - 6, kz + 5); g.lineTo(kx + 6, kz + 5); g.fill();
+  if (!small) { g.fillStyle = ink; g.fillText('old campsite', kx + 8, kz + 4); }
+  for (const c of TRAILCAMS) {
+    const [x, z] = P2(c.x, c.z); const blink = c.card.length && Math.floor(performance.now()/400) % 2;
+    g.fillStyle = blink ? '#ff5a4a' : (small ? '#f2c14e' : '#2f5a3a'); g.fillRect(x - 4, z - 4, 8, 8);
+    g.fillStyle = ink; g.font = small ? '10px monospace' : "14px 'Special Elite', Georgia, serif"; g.fillText('CAM ' + c.n + (c.card.length ? ' (' + c.card.length + ')' : ''), x + 6, z + 4);
+  }
+  if (gary.lastSeen) {
+    const [x, z] = P2(gary.lastSeen.x, gary.lastSeen.z), mins = Math.floor((performance.now() - gary.lastSeen.t)/60000);
+    g.fillStyle = '#c23a2a'; g.font = small ? 'bold 14px monospace' : "bold 22px 'Special Elite', Georgia, serif"; g.fillText('?', x - 4, z + 5);
+    g.font = small ? '10px monospace' : "14px 'Special Elite', Georgia, serif"; g.fillText('GARY ' + (mins ? mins + ' min ago' : 'just now'), x + 8, z + 4);
+  }
+  const [vx, vz] = P2(van.x, van.z); g.save(); g.translate(vx, vz); g.rotate(-van.heading); g.fillStyle = small ? '#e9dfc4' : '#c23a2a';
+  g.beginPath(); g.moveTo(0, -8); g.lineTo(5, 6); g.lineTo(-5, 6); g.fill(); g.restore();
+  if (!small) { g.fillStyle = '#c23a2a'; g.fillText('van', vx + 9, vz + 4); }
+  if (small) { g.fillStyle = '#7fd1c7'; g.font = '11px monospace'; g.fillText('CRYPTOMETER ' + '▮'.repeat(emfLevel) + '▯'.repeat(5 - emfLevel), 8, h - 8); }
+}
+// trail cameras watch for movement
+let camTick = 0;
+function updTrailCams(dt) {
+  camTick += dt;
+  const pl = playerXZ();
+  for (const c of TRAILCAMS) {
+    c.cd -= dt; c.youCd -= dt; c.flash = Math.max(0, c.flash - dt*2);
+    c.led.material.color.setHex(c.card.length ? (Math.floor(performance.now()/600) % 2 ? 0xff2a1a : 0x400000) : 0x400000);
+    c.ir.color.setRGB(0.16 + c.flash*0.8, 0.05 + c.flash*0.1, 0.05);
+    if (camTick < 0.25) continue;
+    const f = V(); c.cam.getWorldDirection(f);
+    const sees = (x, z, range) => { const dx = x - c.cam.position.x, dz = z - c.cam.position.z, d = Math.hypot(dx, dz); return d < range && (dx*f.x + dz*f.z)/d > 0.8; };
+    if (c.cd <= 0 && ((gary.vis && sees(gary.x, gary.z, 22)) || (kevin.vis && sees(kevin.x, kevin.z, 22)))) {
+      c.cd = 12; c.flash = 1;
+      const grade = gradeAll(c.cam, 'trail'), n = ++photoCount;
+      c.card.push({ url: feedPhoto(c.cam, true, 'TRAIL CAM ' + c.n + ' · ' + clock() + ' · MOTION'), caption: 'trail cam ' + c.n + ': ' + (grade ? grade.text : 'something moved'), grade, n });
+      if (Math.hypot(pl.x - c.x, pl.z - c.z) < 60) toast('Click. Trail cam ' + c.n + ' just took a picture...');
+    } else if (c.youCd <= 0 && sees(pl.x, pl.z, 9)) {
+      c.youCd = 120; c.flash = 1; const n = ++photoCount;
+      c.card.push({ url: feedPhoto(c.cam, true, 'TRAIL CAM ' + c.n + ' · ' + clock() + ' · MOTION'), caption: 'trail cam ' + c.n + ': you, looking guilty', grade: null, n });
+    }
+  }
+  if (camTick >= 0.25) camTick = 0;
+}
+function collectCard(c) {
+  if (c.card.some(ph => ph.grade)) monsterCard = true;
+  if (!c.card.length) { toast('Trail cam ' + c.n + ': nothing new on the card.'); click(); return; }
+  for (const ph of c.card) addPhoto(ph.url, ph.caption, ph.grade, ph.n);
+  toast('Took ' + c.card.length + ' photo' + (c.card.length > 1 ? 's' : '') + ' off trail cam ' + c.n + '. Check the bag (I).');
+  c.card = []; tone(1000, 0.05, 'square', 0.03); tone(1400, 0.05, 'square', 0.03, 0.07);
+}
+
+/* ---------------- trail cams: you carry 4 and set them up yourself ---------------- */
+const TRAILCAMS = [];
+const CAM_MAX = 4;
+const camByN = n => TRAILCAMS.find(c => c.n === n);
+const camsLeft = () => CAM_MAX - TRAILCAMS.length;
+let camsSetUpMost = 0, monsterCard = false;
+function camSpot() {
+  if (P.mode !== 'foot' || P.roof || P.climb || insideVan(toLocal(P.x, P.z))) return null;
+  const f = V(); camera.getWorldDirection(f); f.y = 0; if (f.lengthSq() < 1e-6) return null; f.normalize();
+  const px = P.x + f.x*1.5, pz = P.z + f.z*1.5;
+  let tree = null, bd = 1.7;
+  for (const t of trees) { if (t.prop) continue; const d = Math.hypot(t.x - px, t.z - pz); if (d < bd) { bd = d; tree = t; } }
+  const yaw = Math.atan2(f.x, f.z);
+  if (tree) { const tr = (0.3 - 0.2*1.15/10)*tree.s*0.85; return { x: tree.x + f.x*(tr + 0.05), y: 1.15, z: tree.z + f.z*(tr + 0.05), yaw, tree, dir: f.clone() }; }
+  return { x: px, y: 0.95, z: pz, yaw, tree: null, dir: f.clone() };
+}
+// a see-through preview of where it will go, and a wedge showing what it will see
+const camGhost = (() => {
+  const g = new THREE.Group(); const gm = new THREE.MeshBasicMaterial({ color: 0x9fffb0, transparent: true, opacity: 0.35, depthWrite: false });
+  g.add(buildModel('trailcam', () => gm).root);
+  const wedge = new THREE.Mesh(new THREE.CircleGeometry(10, 16, -0.5, 1.0), new THREE.MeshBasicMaterial({ color: 0x9fffb0, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false }));
+  wedge.rotation.x = -Math.PI/2; wedge.rotation.z = Math.PI/2; g.add(wedge); g.userData.wedge = wedge;
+  g.visible = false; scene.add(g); return g;
+})();
+function updCamGhost(on) {
+  const sp = on && camsLeft() > 0 ? camSpot() : null;
+  camGhost.visible = !!sp;
+  if (sp) { camGhost.position.set(sp.x, sp.y, sp.z); camGhost.rotation.y = sp.yaw; camGhost.userData.wedge.position.y = 0.03 - sp.y; }
+}
+function makeTrailCam(sp, n) {
+  const irM = basic(0x2a0c0c), ledM = basic(0x400000);
+  const g = new THREE.Group(); g.position.set(sp.x, sp.y, sp.z); g.rotation.y = sp.yaw; scene.add(g);
+  g.add(buildModel('trailcam', mn => mn === 'ir' ? irM : mn === 'led' ? ledM : null).root);
+  const extra = [];
+  if (sp.tree) {
+    const tr = (0.3 - 0.2*1.15/10)*sp.tree.s*0.85;
+    const strap = new THREE.Mesh(new THREE.TorusGeometry(tr + 0.012, 0.012, 4, 18), lam(0x2a2a24)); strap.rotation.x = Math.PI/2; strap.position.set(sp.tree.x, sp.y, sp.tree.z); scene.add(strap); extra.push(strap);
+  } else {
+    const stake = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, sp.y - 0.1, 6), lam(0x5a4330)); stake.position.set(sp.x, (sp.y - 0.1)/2, sp.z); scene.add(stake); extra.push(stake);
+  }
+  const cam = new THREE.PerspectiveCamera(58, 16/9, 0.3, 140);
+  cam.position.set(sp.x + sp.dir.x*0.08, sp.y, sp.z + sp.dir.z*0.08); cam.lookAt(sp.x + sp.dir.x*20, sp.y - 0.4, sp.z + sp.dir.z*20);
+  const c = { n, g, extra, led: { material: ledM }, ir: irM, cam, dir: sp.dir, x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw, tree: !!sp.tree, card: [], cd: 0, youCd: 20, flash: 0 };
+  c.look = { pos: () => c.g.getWorldPosition(V()), r: 0.3, label: () => c.card.length ? 'Pull the card from trail cam ' + c.n + ' (' + c.card.length + ' new)' : 'Pick up trail cam ' + c.n,
+             act: () => c.card.length ? collectCard(c) : pickUpTrailCam(c), inside: false, world: true, reach: 2.6 };
+  LOOK.push(c.look);
+  return c;
+}
+function placeTrailCam() {
+  if (camsLeft() <= 0) { toast('All 4 trail cams are out. Pick one up to move it.'); return; }
+  const sp = camSpot();
+  if (!sp) { toast('Set trail cams up outside, standing on the ground.'); return; }
+  let n = 1; while (camByN(n)) n++;
+  TRAILCAMS.push(makeTrailCam(sp, n)); camsSetUpMost = Math.max(camsSetUpMost, TRAILCAMS.length);
+  thud(0.25, 500); tone(1200, 0.05, 'square', 0.03, 0.15);
+  toast('Trail cam ' + n + (sp.tree ? ' strapped to a tree.' : ' set up on a stake.') + ' It snaps anything that moves. Come back for the card.');
+  drawHotbar(); sendPresence(true);
+}
+function pickUpTrailCam(c) {
+  scene.remove(c.g); c.extra.forEach(e => scene.remove(e));
+  TRAILCAMS.splice(TRAILCAMS.indexOf(c), 1);
+  const i = LOOK.indexOf(c.look); if (i >= 0) LOOK.splice(i, 1);
+  toast('Picked up trail cam ' + c.n + '. (' + camsLeft() + ' in your bag)'); click(); drawHotbar(); sendPresence(true);
+}
+
+/* ---------------- notes (paper pop-ups) ---------------- */
+function openNote(title, body, canvasEl) {
+  ui = 'note'; if (document.pointerLockElement) document.exitPointerLock();
+  $('#noteTitle').textContent = title; const b = $('#noteBody'); b.textContent = body || '';
+  if (canvasEl) b.appendChild(canvasEl);
+  $('#note').hidden = false; tone(500, 0.05, 'triangle', 0.03);
+}
+function closeNote() { $('#note').hidden = true; ui = null; lock(false); canvas.focus(); }
+$('#note').addEventListener('click', closeNote);
+const CASE_FILES = [
+  ['CASE FILE #07 · THE LAKE THING', 'Witness: Doris (78). "It had the face of a disappointed horse."\nEvidence: one (1) wet boot.\nStatus: open. Damp.'],
+  ['CASE FILE #12 · GARY', 'First reported 1987 by a scout troop who thought he was "a really committed dad."\nTall. Mossy. Antlers, or a hat made of sticks.\nShy. Hates flashlights and headlights. Steals socks, but folds them.\nBest photo to date: a thumb.\nStatus: OPEN.'],
+  ['CASE FILE #19 · THE BIG MOTH', 'Wingspan: "like a door."\nAttracted to porch lights and the van\'s ceiling lights.\nRick wants to name it.\nStatus: Rick named it Kevin.'],
+  ['CASE FILE #23 · THE HUM', 'The fridge hums in B-flat. The cryptometer goes off near it.\nCoincidence? Rick unplugged it twice. It kept humming.\nStatus: please do not open the fridge at 3 AM.'],
+  ['CASE FILE #31 · THE TRAIL CAMS', 'Four cameras, strapped to trees around the loop road.\nThey take a picture when something moves. Walk up and press E to pull the card.\nSo far: 212 photos of deer, 9 of Rick, 0 of Gary.\nStatus: hopeful.'],
+];
+let caseIdx = 0, pizza = 6;
+const pick = a => a[Math.floor(Math.random()*a.length)];
+
+/* ---------------- look at something + E ---------------- */
+const LOOK = [];
+const local = (x, y, z) => () => VAN.localToWorld(V(x, y, z));
+const centre = B => [(B.x0 + B.x1)/2, (B.y0 + B.y1)/2, (B.z0 + B.z1)/2];
+function addLook(pos, r, label, act, opt = {}) { LOOK.push(Object.assign({ pos, r, label: typeof label === 'function' ? label : () => label, act, inside: true, reach: 2.3 }, opt)); }
+const FRIDGE = [-IW + 0.27, FLOOR_Y + 0.45, REAR - 0.42];
+addLook(local(...FRIDGE), 0.4, 'Open the fridge', () => { tone(60, 0.4, 'sine', 0.05); toast(pick(['A pickle jar, a mystery tupperware, and Rick\'s "DO NOT EAT" sandwich.', 'One (1) soda. You take it. Rick will know.', 'It\'s humming. You close it quickly.', 'Bait: three hot dogs labelled "FOR GARY".'])); });
+const APP = partBox('appliance');
+if (APP) addLook(local(...centre(APP)), 0.25, () => P.coffee > 0 ? 'Coffee is already in you' : 'Make coffee', () => {
+  if (P.coffee > 0) { toast('Your heart is already going like a drum.'); return; }
+  toast('Brewing... (glug glug)'); tone(180, 0.6, 'sine', 0.04); tone(160, 0.6, 'sine', 0.04, 0.7);
+  setTimeout(() => { P.coffee = 60; toast('☕ Fresh coffee. You walk faster for a minute.'); }, 1800);
+});
+const MUG = partBox('mug'); if (MUG) addLook(local(...centre(MUG)), 0.12, 'Sip from the mug', () => toast('Cold coffee from Tuesday. Brave of you.'));
+let lavaOn = true;
+if (LAVA) addLook(local(...centre(LAVA)), 0.15, () => lavaOn ? 'Switch off the lava lamp' : 'Switch on the lava lamp', () => { lavaOn = !lavaOn; click(); });
+if (CORK) addLook(local(...centre(CORK)), 0.5, 'Read the case board', () => openNote('THE CASE BOARD', '1. GARY? Tall. Mossy. Seen near the north ridge.\n2. NORTH RIDGE: the trail cams keep catching "something tall".\n3. TALL GUY: probably also Gary.\n4. MOTHS: unrelated. Very big though.\n\nThe red string connects everything. Rick says that\'s the point.'));
+if (MAPB) addLook(local(...centre(MAPB)), 0.6, 'Look at the map', () => { const c = document.createElement('canvas'); c.width = 520; c.height = 520; drawTracker(c.getContext('2d'), 520, 520, false); openNote('Map of Pine Hollow', 'Red squares are trail cams. A number means new photos on the card. The ? is where Gary was last seen.', c); });
+const AID = partBox('first aid'); if (AID) addLook(local(...centre(AID)), 0.15, 'Open the first aid kit', () => toast('Band-aids, aspirin, and a note: "for emotional damage."'));
+const EXT = partBox('extinguisher'); if (EXT) addLook(local(...centre(EXT)), 0.22, 'Test the fire extinguisher', () => { thud(0.3, 4000); toast('Pssht. The van is not on fire. Good.'); });
+if (COUCH) addLook(local(...centre(COUCH)), 0.6, 'Sit on the couch', () => { P.mode = 'sit'; P.dYaw = 0; P.dPitch = -0.05; toast('Comfy. Click to change the channel.'); });
+const PIZ = partBox('pizza box'); if (PIZ) addLook(local(...centre(PIZ)), 0.18, () => pizza ? 'Eat a slice of pizza (' + pizza + ' left)' : 'Check the pizza box', () => { if (pizza) { pizza--; toast(pick(['Cold pizza. Perfect.', 'Pineapple. Rick ordered this.', 'Crunchy. Is that a moth?'])); } else toast('Empty. Somebody ate all of it. (You.)'); });
+const GAR = partBox('garlic'); if (GAR) addLook(local(...centre(GAR)), 0.5, 'Grab a garlic', () => toast('You take a clove. You feel 3% braver.'));
+const CRATE = partBox('crate'); if (CRATE) addLook(local(...centre(CRATE)), 0.7, 'Read a case file', () => { const [t, b] = CASE_FILES[caseIdx++ % CASE_FILES.length]; openNote(t, b); });
+addLook(() => bobHead.getWorldPosition(V()), 0.1, 'Bonk the bobblehead', () => { van.bobV += 9; tone(900, 0.05, 'triangle', 0.04); });
+if (tv) addLook(local(tv.x, tv.y, tv.z), 0.45, () => 'Change channel (' + TV_CH[tv.ch].name + ')', () => { tv.ch = (tv.ch + 1) % TV_CH.length; tv.acc = 1; click(); }, { reach: 3 });
+if (periScreen) addLook(local(periScreen.x, periScreen.y, periScreen.z), 0.28, 'Drive the roof cam from here', () => { P.mode = 'scope'; P.sYaw = periHead.rotation.y; P.sPitch = -0.08; P.sFov = 55; flashOn = false; toast('Roof cam: remote control. Wheel zooms, N for night vision.'); click(); });
+if (trackScreen) addLook(local(trackScreen.x, trackScreen.y, trackScreen.z), 0.28, 'Read the tracker', () => {
+  const news = TRAILCAMS.filter(c => c.card.length);
+  toast(gary.lastSeen ? 'Gary last seen ' + Math.floor((performance.now() - gary.lastSeen.t)/60000) + ' min ago. ' + (news.length ? 'New photos on cam ' + news.map(c => c.n).join(', ') + '.' : '') : news.length ? 'New photos waiting on cam ' + news.map(c => c.n).join(', ') + '.' : 'Nothing on the tracker. Cryptometer: ' + emfLevel + '/5.');
+});
+for (const w of wheels) addLook(() => w.steerG.getWorldPosition(V()), 0.45, 'Kick the tyre', () => { thud(0.5, 120); toast(pick(['Yep. That\'s a tyre.', 'Solid. Probably.', 'Ow.'])); }, { inside: false });
+addLook(camp.tentPos, 1.0, 'Look inside the tent', () => openNote('A JOURNAL IN THE TENT', 'Day 1. Great spot. Very quiet.\nDay 2. Something tidied my campsite. It folded my socks.\nDay 3. It was standing by the trees all night. Tall. It waved?\nDay 4. I am leaving. It can have the socks.'), { inside: false, world: true, reach: 3.2 });
+addLook(camp.firePos, 0.6, () => camp.lit ? 'Put out the campfire' : 'Light the campfire', () => { vanAction('fire'); thud(0.3, camp.lit ? 200 : 600); toast(camp.lit ? 'Fire\'s out.' : 'Cozy and warm. Kevin will LOVE this.'); }, { inside: false, world: true, reach: 3 });
+addLook(local(...heater.pos), 0.25, () => heater.on ? 'Switch off the heater' : 'Switch on the heater', () => { vanAction('heater'); click(); });
+for (const sg of SIGNS) addLook(sg.pos, 0.7, 'Read the sign', () => toast(sg.kind === 'gary' ? 'GARY CROSSING · next 4 miles · do not feed Gary' : sg.kind === 'camp' ? 'NO CAMPING. (Someone has added: "trust us")' : 'PINE HOLLOW · POP. 12 (someone crossed it out and wrote 11?)'), { inside: false, world: true, reach: 4 });
+for (const sk of SOCKS) addLook(() => sk.g.getWorldPosition(V()), 0.35, 'Pick up a folded sock', () => { sk.got = true; sk.g.visible = false; socksGot++; toast(pick(['A sock. Folded. Perfectly. Gary was here.', 'Another folded sock. Argyle, this time.', 'Folded into a neat little square. Creepy. Considerate.']) + ' (' + socksGot + '/6)'); tone(880, 0.06, 'triangle', 0.04); }, { inside: false, world: true, reach: 2.6, ok: () => !sk.got });
+// the town: things to poke at
+const townSpot = (x, y, z) => () => V(x, y, z);
+let phoneRingT = 25, phoneRinging = false;
+const PHONE_LINES = ['"...is this the van? ...he\'s behind the diner. He\'s been there all night." *click*', '"Did you find my socks?" (heavy breathing) *click*', 'Just static. Then, very quietly, a moth.', '"Rick? Rick, it\'s Mom. Wear a hat." *click*', '"Don\'t go to the lake." *click*'];
+addLook(townSpot(-10, 1.2, -7.4), 1.0, 'Grab a coffee from the diner', () => { P.coffee = 60; P.warm = Math.min(100, P.warm + 30); toast('☕ "Here you go, hon. Stay out of the woods." You feel warmer, and faster.'); tone(880, 0.05, 'triangle', 0.04); }, { inside: false, world: true, reach: 3 });
+addLook(townSpot(6, 1.0, -10), 1.2, 'Fill up the van', () => toast('The pump says: CLOSED. It\'s 3 AM. The tank is still somehow full.'), { inside: false, world: true, reach: 3.5 });
+addLook(townSpot(26, 1.2, -7.9), 0.8, 'Knock on the store', () => { thud(0.3, 400); setTimeout(() => thud(0.3, 400), 200); toast('A note on the door: BACK IN 5 MIN. It is dated 1987.'); }, { inside: false, world: true, reach: 3 });
+addLook(townSpot(-22.5, 4.6, 8.4), 1.2, 'Read the motel sign', () => toast('MOTEL · VACANCY (always). Room 6\'s light has been on since Tuesday.'), { inside: false, world: true, reach: 6 });
+addLook(townSpot(9, 1.8, 8.4), 2.4, 'Read the HQ door', () => openNote('VAN HELSING HQ', 'Pine Hollow\'s finest (only) paranormal photography team.\n\nTonight\'s job: get proof. Real, not-blurry proof.\nGary, Kevin, the Lake Thing, the peepers. Photograph them all.\n\nTake the van. Stay warm. Use the flash.\n— Rick'), { inside: false, world: true, reach: 4 });
+addLook(townSpot(-3, 1.3, -6.5), 0.6, () => phoneRinging ? 'Answer the ringing payphone' : 'Pick up the payphone', () => { if (phoneRinging) { phoneRinging = false; phoneRingT = rand(40, 80); toast(pick(PHONE_LINES)); } else { tone(425, 1.2, 'sine', 0.04); toast('Dial tone. Nobody to call. Nobody that would answer, anyway.'); } }, { inside: false, world: true, reach: 2.6 });
+addLook(townSpot(2, 1.5, -6), 0.9, 'Read the notice board', () => openNote('PINE HOLLOW NOTICE BOARD', '· MISSING: Gary. Tall. Answers to "Gary". (We think.)\n· LOST: 14 socks. If found, they will be folded.\n· Bake sale CANCELLED due to moths.\n· Do NOT feed anything in the lake.\n· Peepers are NOT pets. Stop leaving them milk.\n· Night bus discontinued. Driver "saw something".'), { inside: false, world: true, reach: 3 });
+const LM_TALK = { cabin: ['Peek through the cabin window', () => openNote('THE OLD CABIN', 'The door is nailed shut. From the INSIDE.\nThrough the window: a table set for two. One plate. One very tall chair.\nOn the wall, in moss: "THANK YOU FOR THE SOCKS"')],
+  radiotower: ['Listen at the radio hut', () => { toast('...seven... three... GARY... nine... *static* ...the moth is listening...'); }],
+  lookout: ['Read the plaque', () => toast('FIRE LOOKOUT, 1962. Abandoned 1963. Ranger\'s last log: "Lights in the lake again."')],
+  oldcar: ['Check the old car', () => toast('Keys in the ignition. The seats are covered in moss. Something folded the seatbelts.')],
+  graveyard: ['Read a gravestone', () => toast(pick(['HERE LIES BOB. HE USED THE FLASH.', 'DORIS\'S HORSE. "SHE WAS DISAPPOINTED."', 'UNKNOWN. VERY TALL COFFIN.', 'KEVIN I (1959-1959)']))],
+  mine: ['Read the mine sign', () => toast('DANGER · KEEP OUT · (Gary, this means you). Something inside breathes back.')] };
+for (const L of LANDMARKS) if (LM_TALK[L.model]) addLook(() => V(L.x, 1.6, L.z), L.model === 'radiotower' ? 3 : 4, LM_TALK[L.model][0], LM_TALK[L.model][1], { inside: false, world: true, reach: L.model === 'graveyard' ? 9 : 7 });
+function lookTarget() {
+  if (P.mode !== 'foot' || P.roof) return null;
+  const f = V(); camera.getWorldDirection(f);
+  const inside = insideVan(toLocal(P.x, P.z));
+  let best = null, bestA = 1e9;
+  for (const it of LOOK) {
+    if (it.inside !== inside) continue;
+    if (it.ok && !it.ok()) continue;          // van things from inside, outside things from outside
+    const wp = it.pos(), to = wp.clone().sub(camera.position), d = to.length();
+    if (d > it.reach) continue;
+    const ang = Math.acos(clamp(to.normalize().dot(f), -1, 1));
+    if (ang < Math.atan2(it.r, d) + 0.05 && ang < bestA) { bestA = ang; best = it; }
+  }
+  return best;
+}
+function updWorldFx(dt) {
+  const t = performance.now()/1000;
+  if (ui === null && inTown(P.x, P.z)) {
+    phoneRingT -= dt;
+    if (phoneRingT <= 0 && !phoneRinging) { phoneRinging = true; phoneRingT = 12; }
+    if (phoneRinging) { if (Math.floor(t*2) % 4 === 0 && Math.floor(t*8) % 2 === 0) tone(950, 0.06, 'sine', 0.025); phoneRingT -= 0; if ((phoneRingT -= dt) < -12) { phoneRinging = false; phoneRingT = rand(30, 60); } }
+  }
+  for (const r of (window.__redLights || [])) r.visible = Math.floor(t*1.2) % 2 === 0;
+  twinkle.opacity = 0.6 + 0.4*Math.sin(t*2.3);
+  // fireflies drift around you
+  const F = fireflies;
+  for (let i = 0; i < F.base.length; i++) {
+    const b = F.base[i];
+    let x = b.x + Math.sin(t*0.3*b.sp + b.ph)*1.5, z = b.z + Math.cos(t*0.25*b.sp + b.ph*1.3)*1.5;
+    const wx = x + 60*Math.round((camera.position.x - x)/60), wz = z + 60*Math.round((camera.position.z - z)/60);   // a 60 m tile of fireflies that follows you
+    F.pos[i*3] = wx; F.pos[i*3+1] = b.y + Math.sin(t*0.8 + b.ph)*0.3; F.pos[i*3+2] = wz;
+    const glow = Math.max(0, Math.sin(t*b.sp*1.7 + b.ph))**3;
+    F.colA[i*3] = 0.85*glow; F.colA[i*3+1] = 1.0*glow; F.colA[i*3+2] = 0.35*glow;
+  }
+  F.g.attributes.position.needsUpdate = true; F.g.attributes.color.needsUpdate = true;
+  // campfire
+  for (const m of MISTS) { m.sp.position.x += m.vx*dt; m.sp.position.z += m.vz*dt; }
+  camp.flame.visible = camp.lit;
+  camp.fireL.intensity = camp.lit ? 1.6 + Math.sin(t*13)*0.25 + Math.sin(t*7.3)*0.2 : 0;
+  if (camp.lit) { camp.flame.scale.set(1 + Math.sin(t*11)*0.1, 1 + Math.sin(t*9)*0.18, 1); }
+  // lava lamp switch
+  if (!lavaOn) { lavaMat.color.setHex(0x3a1a12); lavaLight.intensity = 0; }
+}
+
+function openBag() {
+  if (P.mode === 'drive') return;
+  ui = 'inv'; if (document.pointerLockElement) document.exitPointerLock();
+  $('#gearList').innerHTML = ITEMS.map((it, i) => `<button data-i="${i}" class="${i === held ? 'on' : ''}"><span>${it.icon} ${it.name}</span>${it.desc}</button>`).join('');
+  $('#goalList').innerHTML = GOALS.map((g, i) => `<li class="${goalDone[i] ? 'done' : ''}">${g.text}${g.text.includes('socks') ? ' (' + socksGot + '/6)' : ''}</li>`).join('');
+  const BEASTS = [['gary', 'Gary', 'Tall, mossy, antlers. Shy. Hates bright lights. Folds socks.'], ['kevin', 'Kevin the moth', 'Wingspan like a door. Circles anything bright: lamps, fires, your flashlight.'], ['lake', 'The Lake Thing', 'Lives in the lake. Comes up to look at you, disappointed. Sinks if you get close.'], ['peeper', 'Peepers', 'Tiny glowing eyes in the bushes. Duck when you walk up. Mostly harmless.']];
+  $('#beastList').innerHTML = BEASTS.map(([k, n, d]) => `<button tabindex="-1"><span>${BEST[k] ? n + ' ' + '★'.repeat(BEST[k]) + '☆'.repeat(3 - BEST[k]) : '???'}</span>${BEST[k] ? d : 'Not photographed yet.'}</button>`).join('');
+  $('#filmTitle').textContent = 'Film roll · ' + photos.length + (photos.length === 1 ? ' photo' : ' photos');
+  $('#filmList').innerHTML = photos.length ? photos.map((ph, i) => `<figure class="${ph.stars ? 'gary' : ''}" style="--r:${((i*37) % 7) - 3}deg"><img src="${ph.url}" alt="Photo ${ph.caption}"><figcaption>${ph.caption}</figcaption></figure>`).join('')
+    : '<p class="empty">No photos yet. Press 2 for the camera and click.</p>';
+  $('#inv').hidden = false; $('#invClose').focus();
+}
+function closeBag() { $('#inv').hidden = true; ui = null; lock(false); canvas.focus(); }
+$('#gearList').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; held = +b.dataset.i; drawHotbar(); closeBag(); });
+$('#invClose').addEventListener('click', closeBag);
+drawHotbar();
+
+let last = performance.now(), titleT = 0;
+const perf = { n: 0, t: 0, pr: Math.min(window.devicePixelRatio || 1, 1.5) };
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last)/1000);
+  // if this computer struggles, quietly lower the resolution a step
+  perf.n++; perf.t += now - last; last = now;
+  if (perf.t > 3000) { const avg = perf.t/perf.n; if (avg > 30 && perf.pr > 0.75) { perf.pr -= 0.25; renderer.setPixelRatio(perf.pr); renderer.setSize(innerWidth, innerHeight, false); } perf.n = 0; perf.t = 0; }
+  if (ui === null) {
+    updVan(dt);
+    if (P.mode === 'foot') updFoot(dt);
+    placeCamera(dt);
+    updHUD(dt);
+    drawTV(dt);
+    updItems(dt);
+    updGary(dt); updKevin(dt); updLake(dt); updPeepers();
+    updTrailCams(dt);
+    updFeeds(dt);
+    updWorldFx(dt);
+    updWarmth(dt);
+  } else if (ui !== 'title') {           // paused or reading: the world (and your friends) keep going
+    updVan(dt); updGary(dt); updKevin(dt); updLake(dt); updWorldFx(dt);
+  } else if (ui === 'title') {
+    updWorldFx(dt);
+    titleT += dt;
+    const a = titleT*0.15;
+    camera.position.set(van.x + Math.cos(a)*9, 3.2, van.z + Math.sin(a)*9);
+    camera.lookAt(van.x, 1.4, van.z);
+  }
+  if (ui !== 'title') updNet(dt);
+  const shot = pendingPhoto;
+  if (shot) { vm.visible = false; photoFlash.intensity = shot === 'roof cam' ? 0 : 3.5; }
+  renderer.render(scene, camera);
+  if (shot) { grabPhoto(shot); pendingPhoto = false; photoFlash.intensity = 0; }
+}
+$('#startBtn').addEventListener('click', () => {
+  $('#title').hidden = true; $('#hud').hidden = false; ui = null;
+  initAudio(); lock(true); canvas.focus();
+});
+window.__vanDebug = { aimInfo: () => [aim, aimHeld, aimShot, aimHold, held, pendingPhoto], van, P, interact, keys, rearDoors, photos, gary, kevin, lakeThing, PEEPERS, SOCKS, BEST, NET, LAKE, camp, TRAILCAMS, TC: () => TRAILCAMS, placeTrailCam, makeTrailCam, LOOK, lookTarget, garyFlee, tvObj: () => tv, useItem, selectItem, LAD, get held() { return held; } };
+requestAnimationFrame(frame);
+})();
+</script>
