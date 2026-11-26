@@ -24,7 +24,9 @@ VANS = [
          mats={'BODY': 'vehicle body', 'HEAD LIGHT': 'LIGHT', 'ENGINE VENT': 'grille'},
          door_outer=1.19, post_x=0.13, arch_x=1.22,
          mirror_y=3.05, wiper_z=0.92, roof_marker_y=2.85, stripe_end=2.15,
-         cab_glass=(2.2, 3.25, 0.8, 1.95), dash=(2.45, 3.12), hatch=(-0.85, 0.85, -2.8, -0.85), ladder_x=0.14),
+         cab_glass=(2.2, 3.25, 0.8, 1.95), dash=(2.45, 3.12), hatch=(-0.85, 0.85, -2.8, -0.85), ladder_x=0.14,
+         keep_post=True,             # the post between your back doors stays
+         tail_lights=False),
     dict(file='van better smooth.blend',
          k=1.25, move=(0, 0.235, 0.3175), solid=0, roofz=2.62, ri=2.555,
          ws=(2.65, 0.225, 0.99), glass_z=(1.0, 2.15), own_front=False, mats={},
@@ -250,7 +252,8 @@ if SHELL:
         # no post between the doors (you'd walk through it), so each door grows a little to meet in the middle
         outer = max(abs(x) for x in xs); inner = min(abs(x) for x in xs)
         new_outer = V['door_outer'] or outer
-        k = (new_outer - 0.004) / (outer - inner)
+        new_inner = inner if V.get('keep_post') else 0.004
+        k = (new_outer - new_inner) / (outer - inner)
         for v in d.data.vertices:
             v.co.y += shift
             sx = 1 if v.co.x > 0 else -1
@@ -264,6 +267,7 @@ if SHELL:
     post = [f for f in bm.faces if all(inpost(v) for v in f.verts)
             or (abs(f.normal.x) > 0.99 and max(abs(v.co.x) for v in f.verts) < 0.002 and sum(inpost(v) for v in f.verts) >= 2)]  # the seam down the middle
     print('POST FACES REMOVED', len(post))
+    if V.get('keep_post'): post = []
     bmesh.ops.delete(bm, geom=post, context='FACES')
     bm.to_mesh(body.data); bm.free()
     for o in parts[3:]: o.name = 'body bit'
@@ -360,7 +364,8 @@ for sx in (-1, 1):
     if not OWN_FRONT: box('marker front %s' % s, kx0, kx1, 2.75, 2.88, 0.35 if SHELL else 0.55, 0.42 if SHELL else 0.62, 'marker')
     box('marker rear %s' % s, kx0, kx1, REAR + 0.15, REAR + 0.3, 2.15, 2.22, 'marker')
     # tail lights in the corners beside the doorway
-    if OWN_FRONT:   # your doors fill the whole back, so the tail lights go on the ends of the side walls
+    if SHELL and V.get('tail_lights') is False: pass
+    elif OWN_FRONT:   # your doors fill the whole back, so the tail lights go on the ends of the side walls
         tx0, tx1 = sorted((sx * 1.2, sx * 1.28))
         box('tail light %s' % s, tx0, tx1, REAR - 0.075, REAR - 0.005, 0.45, 1.15, 'TAIL LIGHTS')
     else:
