@@ -99,6 +99,11 @@ html,body{height:100%;margin:0;background:var(--night);color:var(--text);overflo
 #frost{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(200,225,255,.35) 80%,rgba(230,242,255,.7) 100%);opacity:0}
 #warm{font-size:19px;letter-spacing:.06em;color:var(--dim)}
 #warm.cold{color:#9fd0ff}
+#hp{font-size:19px;letter-spacing:.06em;color:var(--dim)}
+#hp.low{color:#ff7a6a}
+#hurt{position:fixed;inset:0;pointer-events:none;z-index:4;background:radial-gradient(ellipse at center,transparent 38%,rgba(150,0,0,.8) 100%);opacity:0}
+#blackout{position:fixed;inset:0;z-index:30;pointer-events:none;background:#000;opacity:0;transition:opacity 1s;display:grid;place-items:center;padding:24px;text-align:center;color:#dfe6e9;font-family:var(--f-hud);font-size:24px}
+#hitmark{position:fixed;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;pointer-events:none;z-index:5;opacity:0;color:#ff5a4a;font:bold 26px/26px monospace;text-align:center}
 #goal{font-size:18px;color:var(--teal);letter-spacing:.04em;max-width:min(560px,70vw)}
 #players{position:absolute;top:calc(14px + env(safe-area-inset-top,0px));right:max(16px,env(safe-area-inset-right,0px));text-align:right;font-size:18px;display:grid;gap:2px}
 #players .pl{display:flex;gap:6px;justify-content:flex-end;align-items:center}
@@ -154,11 +159,14 @@ body.touch #players,body.touch #netStatus{display:none}
 
 <canvas id="game" tabindex="0"></canvas>
 <div id="fear"></div>
+<div id="hurt"></div>
+<div id="hitmark">✕</div>
+<div id="blackout"></div>
 <div id="grade"><div id="gradeWarm"></div><div id="gradeCold"></div><div id="frost"></div></div>
 <div class="vignette"></div>
 
 <div class="hud" id="hud" hidden>
-  <div class="tl"><div id="mode">ON FOOT</div><div id="where">Outside the van</div><div id="ev"></div><div id="warm"></div><div id="goal"></div></div>
+  <div class="tl"><div id="mode">ON FOOT</div><div id="where">Outside the van</div><div id="ev"></div><div id="warm"></div><div id="hp"></div><div id="goal"></div></div>
   <div id="players"></div>
   <div id="vanDir" hidden><i>▲</i><span id="vanDirTxt"></span></div>
   <div id="cross"></div>
@@ -275,7 +283,7 @@ const canvas = $('#game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias:true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.setSize(innerWidth, innerHeight, false);
-const SKY = 0x0a1120;
+const SKY = 0x04070d;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(SKY);
 scene.fog = new THREE.FogExp2(SKY, 0.042);   // thick, cold fog
@@ -353,15 +361,15 @@ function instanced(name, list, tint) {
   }
 }
 
-const hemi = new THREE.HemisphereLight(0x4f6488, 0x0f1318, 0.6); scene.add(hemi);
-const moonL = new THREE.DirectionalLight(0x9fb4e0, 0.42); moonL.position.set(-60, 90, -40); scene.add(moonL);
-scene.fog.color.setHex(0x161f2c);
+const hemi = new THREE.HemisphereLight(0x3a4a68, 0x07090c, 0.16); scene.add(hemi);   // really dark: bring a flashlight
+const moonL = new THREE.DirectionalLight(0x9fb4e0, 0.12); moonL.position.set(-60, 90, -40); scene.add(moonL);
+scene.fog.color.setHex(0x080b11);
 // sky: a gradient dome with a soft glow around the moon
 {
   const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false,
-    uniforms: { top: { value: new THREE.Color(0x02050b) }, mid: { value: new THREE.Color(0x0a1322) }, hor: { value: new THREE.Color(0x161f2c) }, moonDir: { value: V(-150, 140, -300).normalize() } },
+    uniforms: { top: { value: new THREE.Color(0x010204) }, mid: { value: new THREE.Color(0x03060c) }, hor: { value: new THREE.Color(0x080b11) }, moonDir: { value: V(-150, 140, -300).normalize() } },
     vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 moonDir; varying vec3 vDir; void main(){ float h = max(vDir.y, 0.0); vec3 c = mix(hor, mid, smoothstep(0.0, 0.2, h)); c = mix(c, top, smoothstep(0.2, 0.85, h)); float m = max(dot(normalize(vDir), moonDir), 0.0); c += vec3(0.18,0.2,0.26)*pow(m, 40.0) + vec3(0.05,0.06,0.09)*pow(m, 5.0); gl_FragColor = vec4(c, 1.0); }' });
+    fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 moonDir; varying vec3 vDir; void main(){ float h = max(vDir.y, 0.0); vec3 c = mix(hor, mid, smoothstep(0.0, 0.2, h)); c = mix(c, top, smoothstep(0.2, 0.85, h)); float m = max(dot(normalize(vDir), moonDir), 0.0); c += vec3(0.12,0.13,0.17)*pow(m, 40.0) + vec3(0.02,0.025,0.035)*pow(m, 5.0); gl_FragColor = vec4(c, 1.0); }' });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(540, 32, 16), m); sky.renderOrder = -10; sky.frustumCulled = false; scene.add(sky);
   const moon = new THREE.Mesh(new THREE.SphereGeometry(9, 20, 14), basic(0xf1ecdc, { fog:false }));
   moon.position.set(-150, 140, -300); scene.add(moon);
@@ -564,6 +572,120 @@ function place(name, x, z, rot, opts = {}) {
   for (const L of LANDMARKS) if (L.model === 'lookout' || L.model === 'radiotower') trees.push({ x: L.x, z: L.z, s: 1, r: L.model === 'lookout' ? 2.6 : 1.8, rot: 0, prop: true });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { /* redraw signs once the typewriter font is in */
     for (const key of Object.keys(CM.models)) {} });
+}
+/* ---------------- the garage: where the van lives, and where you start ----------------
+   Built onto the side of HQ, facing the street. A roll-up door at the front (z = GZ0), the van parked inside nose-out. */
+const GX0 = -2.2, GX1 = 3.7, GZ0 = 5.6, GZ1 = 17.3, GH = 4.6, GDH = 4.2;   // inside walls, wall height, door height
+const inGarage = (x, z) => x > GX0 && x < GX1 && z > GZ0 && z < GZ1;
+const GARAGE = { open: 0, openT: 0 };
+{
+  const g = new THREE.Group(); scene.add(g);
+  const add = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); g.add(m); return m; };
+  // cinder-block walls
+  const blockT = canvasTex(256, 256, (c, w, h) => {
+    c.fillStyle = '#6a675f'; c.fillRect(0, 0, w, h);
+    for (let y = 0; y < 8; y++) for (let x = -1; x < 5; x++) {
+      const ox = (y % 2)*32; c.fillStyle = `rgb(${100 + Math.random()*14 | 0},${97 + Math.random()*12 | 0},${90 + Math.random()*10 | 0})`;
+      c.fillRect(x*64 + ox + 2, y*32 + 2, 60, 28);
+    }
+    for (let i = 0; i < 400; i++) { c.fillStyle = `rgba(30,28,24,${Math.random()*0.15})`; c.fillRect(Math.random()*w, Math.random()*h, 2, 2); }
+  }).tex;
+  blockT.wrapS = blockT.wrapT = THREE.RepeatWrapping; blockT.repeat.set(3, 2.4);
+  const wallM = lam(0xffffff, { map: blockT }), trimM = lam(0x2e2a26), woodM = lam(0x6b4a2e), metalM = lam(0x4a4d52), redM = lam(0x8a2a20);
+  add(0.2, GH, GZ1 - GZ0 + 0.4, wallM, GX0 - 0.1, GH/2, (GZ0 + GZ1)/2);          // left wall
+  add(0.2, GH, GZ1 - GZ0 + 0.4, wallM, GX1 + 0.1, GH/2, (GZ0 + GZ1)/2);          // right wall
+  add(GX1 - GX0 + 0.4, GH, 0.2, wallM, (GX0 + GX1)/2, GH/2, GZ1 + 0.1);          // back wall
+  add(GX1 - GX0 + 0.4, GH - GDH, 0.2, wallM, (GX0 + GX1)/2, (GH + GDH)/2, GZ0 - 0.1);   // over the door
+  add(GX1 - GX0 + 0.8, 0.2, GZ1 - GZ0 + 0.8, trimM, (GX0 + GX1)/2, GH + 0.1, (GZ0 + GZ1)/2);   // flat roof
+  // concrete floor with an old oil stain where the van drips
+  const floorT = canvasTex(512, 1024, (c, w, h) => {
+    c.fillStyle = '#4b4945'; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2500; i++) { c.fillStyle = `rgba(${Math.random() < 0.5 ? '20,20,18' : '120,118,110'},${Math.random()*0.12})`; c.fillRect(Math.random()*w, Math.random()*h, 2 + Math.random()*3, 2 + Math.random()*3); }
+    const st = (x, y, r, a) => { const gr = c.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(12,10,8,${a})`); gr.addColorStop(1, 'rgba(12,10,8,0)'); c.fillStyle = gr; c.fillRect(x - r, y - r, r*2, r*2); };
+    st(w*0.52, h*0.45, 120, 0.6); st(w*0.6, h*0.5, 70, 0.5); st(w*0.45, h*0.62, 50, 0.4);
+    c.strokeStyle = 'rgba(25,25,22,0.6)'; c.lineWidth = 3; c.beginPath(); c.moveTo(0, h*0.5); c.lineTo(w, h*0.5); c.stroke();   // expansion joint
+  }).tex;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(GX1 - GX0, GZ1 - GZ0), lam(0xffffff, { map: floorT }));
+  floor.rotation.x = -Math.PI/2; floor.position.set((GX0 + GX1)/2, 0.02, (GZ0 + GZ1)/2); g.add(floor);
+  // the roll-up door: rolls up into the top when it opens
+  const doorT = canvasTex(256, 256, (c, w, h) => {
+    c.fillStyle = '#5d6a64'; c.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 16) { c.fillStyle = 'rgba(0,0,0,0.35)'; c.fillRect(0, y, w, 3); c.fillStyle = 'rgba(255,255,255,0.08)'; c.fillRect(0, y + 3, w, 2); }
+    for (let i = 0; i < 30; i++) { c.fillStyle = `rgba(110,55,25,${0.2 + Math.random()*0.3})`; c.beginPath(); c.arc(Math.random()*w, h - Math.random()*60, 3 + Math.random()*12, 0, TAU); c.fill(); }
+  }).tex;
+  const doorPivot = new THREE.Group(); doorPivot.position.set((GX0 + GX1)/2, GDH, GZ0 - 0.02); g.add(doorPivot);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(GX1 - GX0, GDH, 0.06), lam(0xffffff, { map: doorT })); door.position.y = -GDH/2; doorPivot.add(door);
+  GARAGE.doorPivot = doorPivot;
+  // lights: a buzzing tube over the van and a warm bulb over the workbench
+  for (const z of [9, 14]) { add(0.12, 0.06, 1.4, basic(0xeef4ff), 0.75, GH - 0.15, z); add(0.2, 0.03, 1.5, metalM, 0.75, GH - 0.11, z); }
+  GARAGE.tube = new THREE.PointLight(0xdfe8ff, 1.6, 16, 1.5); GARAGE.tube.position.set(0.75, GH - 0.4, 11.5); g.add(GARAGE.tube);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), basic(0xffd08a)); bulb.position.set(-1.7, 2.9, 10.8); g.add(bulb);
+  add(0.01, GH - 3.0, 0.01, trimM, -1.7, (GH + 3.0)/2, 10.8);                     // its cord
+  GARAGE.bulb = new THREE.PointLight(0xffb060, 1.3, 9, 1.5); GARAGE.bulb.position.set(-1.7, 2.8, 10.8); g.add(GARAGE.bulb);
+  // workbench with a pegboard of tools, a vice and a red toolbox
+  add(0.65, 0.06, 4.4, woodM, GX0 + 0.33, 0.93, 10.8);
+  for (const z of [8.7, 12.9]) for (const x of [GX0 + 0.06, GX0 + 0.6]) add(0.06, 0.9, 0.06, woodM, x, 0.45, z);
+  add(0.6, 0.04, 4.2, woodM, GX0 + 0.33, 0.25, 10.8);                              // the low shelf
+  const pegT = canvasTex(512, 256, (c, w, h) => {
+    c.fillStyle = '#8a6e4a'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#5a4630'; for (let y = 8; y < h; y += 16) for (let x = 8; x < w; x += 16) c.fillRect(x, y, 3, 3);
+    c.fillStyle = '#2c2e32'; c.strokeStyle = '#2c2e32'; c.lineWidth = 9; c.lineCap = 'round';
+    const line = (a, b, cc, d) => { c.beginPath(); c.moveTo(a, b); c.lineTo(cc, d); c.stroke(); };
+    line(40, 40, 40, 190); c.fillRect(20, 30, 40, 28);                                // hammer
+    line(110, 50, 110, 200); c.beginPath(); c.arc(110, 45, 18, 0, TAU); c.fill();     // wrench
+    c.fillStyle = '#7a7d82'; c.fillRect(160, 40, 120, 60); c.fillStyle = '#2c2e32'; c.fillRect(280, 55, 40, 30);   // saw
+    line(360, 40, 360, 160); line(400, 40, 400, 160); line(440, 40, 440, 150);         // screwdrivers
+    c.fillStyle = '#c23a2a'; c.fillRect(350, 160, 20, 40); c.fillRect(390, 160, 20, 40); c.fillStyle = '#c9a24a'; c.fillRect(430, 150, 20, 40);
+    c.font = "bold 22px 'Special Elite', Georgia, serif"; c.fillStyle = '#2c2e32'; c.fillText('PUT IT BACK — RICK', 160, 230);
+  }).tex;
+  const peg = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.3), lam(0xffffff, { map: pegT })); peg.rotation.y = Math.PI/2; peg.position.set(GX0 + 0.015, 1.85, 10.8); g.add(peg);
+  add(0.3, 0.22, 0.18, metalM, GX0 + 0.45, 1.07, 9.2);                             // vice
+  add(0.36, 0.26, 0.6, redM, GX0 + 0.3, 1.09, 12.2);                               // toolbox
+  // shelves of junk on the back wall, and your spare tyres stacked in the corner
+  for (const y of [0.5, 1.3, 2.1]) {
+    add(1.9, 0.04, 0.5, woodM, GX0 + 1.0, y, GZ1 - 0.25);
+    for (let i = 0; i < 4; i++) if (Math.random() < 0.8) add(0.3 + Math.random()*0.2, 0.2 + Math.random()*0.25, 0.35, lam([0x8a7350, 0x6e5a40, 0x3f6f6a, 0x7a3b2e][i]), GX0 + 0.25 + i*0.45, y + 0.15, GZ1 - 0.27);
+  }
+  for (const x of [GX0 + 0.05, GX0 + 1.95]) add(0.04, 2.3, 0.5, woodM, x, 1.15, GZ1 - 0.25);
+  for (let i = 0; i < 3; i++) { const t = buildModel('vanwheel').root; t.rotation.z = Math.PI/2; t.rotation.y = i*0.5; t.position.set(GX1 - 0.6, 0.16 + i*0.31, GZ1 - 0.6); g.add(t); }
+  // the trap crate: refill your cage traps here
+  const crateT = canvasTex(256, 128, (c, w, h) => {
+    c.fillStyle = '#8a6a44'; c.fillRect(0, 0, w, h); c.fillStyle = 'rgba(0,0,0,0.25)'; for (let y = 0; y < h; y += 32) c.fillRect(0, y, w, 3);
+    c.fillStyle = '#1c1c1c'; c.font = "bold 46px 'Special Elite', Georgia, serif"; c.textAlign = 'center'; c.fillText('TRAPS', w/2, 62); c.font = "18px 'Special Elite', Georgia, serif"; c.fillText('ONE PER MONSTER. PLEASE.', w/2, 100);
+  }).tex;
+  const crate = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.7, 0.75), lam(0xffffff, { map: crateT })); crate.position.set(GX1 - 0.6, 0.35, 7.2); crate.rotation.y = -Math.PI/2; g.add(crate);
+  GARAGE.crate = crate;
+  // the door switch, by the door on the left
+  add(0.06, 0.18, 0.12, lam(0xd8cfb0), GX0 + 0.03, 1.3, 6.2);
+  GARAGE.btn = add(0.03, 0.05, 0.05, basic(0x40ff60), GX0 + 0.07, 1.33, 6.2);
+  // outside: a sign and a lamp over the door
+  const st = signTexture('VAN HELSING|GARAGE · KEEP CLEAR (YES, GARY)', 3.6, 0.42);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.36), new THREE.MeshBasicMaterial({ map: st, color: 0xb0a58f })); sign.rotation.y = Math.PI; sign.position.set((GX0 + GX1)/2, (GH + GDH)/2, GZ0 - 0.215); g.add(sign);
+  const lamp = add(0.3, 0.1, 0.2, basic(0xffcf8a), (GX0 + GX1)/2 + 2.3, GDH - 0.05, GZ0 - 0.3);
+  // solid walls (for you and the van). The door is solid until it's open.
+  BLD.push({ x0: GX0 - 0.8, x1: GX0, z0: GZ0 - 0.6, z1: GZ1 + 0.3, name: 'garage' }, { x0: GX1, x1: GX1 + 0.8, z0: GZ0 - 0.6, z1: GZ1 + 0.3, name: 'garage' },
+           { x0: GX0 - 0.8, x1: GX1 + 0.8, z0: GZ1, z1: GZ1 + 0.8, name: 'garage' },
+           { x0: GX0, x1: GX0 + 0.66, z0: 8.5, z1: 13.1, name: 'workbench' }, { x0: GX1 - 1.0, x1: GX1, z0: 6.8, z1: 7.6, name: 'trap crate' },
+           { x0: GX1 - 1.05, x1: GX1, z0: GZ1 - 1.05, z1: GZ1, name: 'tyres' }, { x0: GX0, x1: GX0 + 2.0, z0: GZ1 - 0.5, z1: GZ1, name: 'shelves' });
+  GARAGE.doorBox = { x0: GX0 - 0.2, x1: GX1 + 0.2, z0: GZ0 - 0.9, z1: GZ0, name: 'garage door' };
+  BLD.push(GARAGE.doorBox);
+}
+function setGarageDoor(open) { GARAGE.openT = open ? 1 : 0; thud(0.35, 90); tone(140, 0.9, 'sawtooth', 0.02); }
+function updGarage(dt) {
+  // the opener: if the van comes up to the door it opens by itself
+  // (it starts opening as soon as you climb into the van, so it's up by the time you drive off)
+  const inV = P.mode === 'drive' || P.mode === 'ride' || (P.mode === 'foot' && insideVan(toLocal(P.x, P.z)));
+  if (!GARAGE.openT && Math.hypot(van.x - (GX0 + GX1)/2, van.z - GZ0) < 7.5 && (Math.abs(van.speed) > 0.3 || inV)) { setGarageDoor(true); if (inV) toast('The garage door opener rumbles. The door rolls up.'); }
+  const was = GARAGE.open;
+  GARAGE.open += Math.sign(GARAGE.openT - GARAGE.open)*Math.min(Math.abs(GARAGE.openT - GARAGE.open), dt*0.8);
+  if (was !== GARAGE.open || !GARAGE.init) {
+    GARAGE.init = true;
+    GARAGE.doorPivot.scale.y = 1 - 0.97*GARAGE.open;
+    GARAGE.btn.material.color.setHex(GARAGE.openT ? 0xff5040 : 0x40ff60);
+    const shut = GARAGE.open < 0.75;
+    GARAGE.doorBox.z0 = shut ? GZ0 - 0.9 : 1e6; GARAGE.doorBox.z1 = shut ? GZ0 : 1e6;
+  }
+  GARAGE.tube.intensity = Math.random() < 0.004 ? 0.3 : 1.6;   // the tube buzzes and flickers now and then
 }
 // fireflies and low mist
 const MISTS = [];
@@ -1259,7 +1381,7 @@ const VANPAINT = (() => {
 })();
 
 /* ---------------- state ---------------- */
-const van = { x: -4, z: 1.6, heading: -Math.PI/2, speed: 0, steer: 0, spin: 0, door: 0, doorT: 0, rear: 0, rearT: 0, lights: true, dome: true, braking: false, bob: 0, bobV: 0, prevSpeed: 0,
+const van = { x: 0.75, z: 11.2, heading: 0, speed: 0, steer: 0, spin: 0, door: 0, doorT: 0, rear: 0, rearT: 0, lights: true, dome: true, braking: false, bob: 0, bobV: 0, prevSpeed: 0,
   roll: 0, rollV: 0, pitch: 0, pitchV: 0, heave: 0, heaveV: 0, doorJ: 0, doorJV: 0, idle: 0 };
 const P = { x: RING_R + 0.6, z: REAR + 4.5, y: 0, yaw: 0.06, pitch: -0.05, mode: 'foot', cam: 'seat', dYaw: 0, dPitch: -0.05, chaseYaw: 0, speed: 0,
   roof: false, climb: null, falling: false, vy: 0, sYaw: 0, sPitch: -0.1, sFov: 55, nv: false, coffee: 0, warm: 100 };
@@ -1274,7 +1396,7 @@ function syncVan() {
 syncVan();
 function toLocal(x, z) { const dx = x - van.x, dz = z - van.z, c = Math.cos(van.heading), s = Math.sin(van.heading); return { x: dx*c - dz*s, z: dx*s + dz*c }; }
 function toWorld(lx, lz) { const c = Math.cos(van.heading), s = Math.sin(van.heading); return { x: van.x + lx*c + lz*s, z: van.z - lx*s + lz*c }; }
-{ syncVan(); const w = toWorld(0.6, REAR + 4.5); P.x = w.x; P.z = w.z; P.yaw = van.heading; }
+{ syncVan(); P.x = GX1 - 0.75; P.z = 12.5; P.yaw = 0; }   // beside the van in the garage, facing the door
 function insideVan(l) { if (P.roof || P.climb) return false; return l.x > -IW + 0.05 && l.x < IW - 0.05 && l.z > DASH && l.z < REAR - 0.06; }
 
 /* ---------------- audio ---------------- */
@@ -1360,7 +1482,7 @@ addEventListener('keydown', e => {
   if (ui === 'inv' && !e.repeat && ['KeyI', 'Tab', 'Escape'].includes(e.code)) { closeBag(); return; }
   if (ui === 'note' && !e.repeat && ['KeyE', 'Escape', 'Space', 'Enter'].includes(e.code)) { closeNote(); return; }
   if (e.repeat || ui !== null) return;
-  if (/^Digit[1-4]$/.test(e.code) && P.mode === 'foot') { selectItem(+e.code.slice(5) - 1); return; }
+  if (/^Digit[1-6]$/.test(e.code) && P.mode === 'foot') { selectItem(+e.code.slice(5) - 1); return; }
   switch (e.code) {
     case 'KeyR': useItem(); break;
     case 'KeyQ': if (P.mode === 'foot' && ITEMS[held].id === 'camera') { aimHeld = !aimHeld; click(); } break;
@@ -1705,13 +1827,13 @@ function updHUD(dt) {
   setText('mode', P.mode === 'drive' ? 'DRIVING' : P.mode === 'scope' ? 'ROOF CAM' : P.mode === 'sit' ? 'ON THE COUCH' : P.mode === 'ride' ? 'RIDING SHOTGUN' : 'ON FOOT');
   setText('ev', garyPhotos ? 'Monster photos: ' + garyPhotos + ' · best ' + '★'.repeat(bestStars) + '☆'.repeat(3 - bestStars) : '');
   updGoalsHUD();
-  setText('where', P.mode === 'sit' ? 'Watching ' + (tv ? TV_CH[tv.ch].name : 'nothing') : P.mode === 'scope' ? (P.nv ? 'Night vision' : 'Normal view') : P.climb ? 'On the ladder' : P.roof ? 'On the roof' : P.falling ? 'Falling' : P.mode === 'drive' ? (P.cam === 'seat' ? 'Driver seat' : 'Chase cam') + (onRoad(van.x, van.z) ? ' · on the road' : ' · off road') : inside ? (l.z < SEAT_Z + 0.5 ? 'In the cab' : 'In the back of the van') : 'Outside the van');
+  setText('where', P.mode === 'sit' ? 'Watching ' + (tv ? TV_CH[tv.ch].name : 'nothing') : P.mode === 'scope' ? (P.nv ? 'Night vision' : 'Normal view') : P.climb ? 'On the ladder' : P.roof ? 'On the roof' : P.falling ? 'Falling' : P.mode === 'drive' ? (P.cam === 'seat' ? 'Driver seat' : 'Chase cam') + (onRoad(van.x, van.z) ? ' · on the road' : ' · off road') : inside ? (l.z < SEAT_Z + 0.5 ? 'In the cab' : 'In the back of the van') : inGarage(P.x, P.z) ? 'In the garage' : 'Outside the van');
   const it = currentInteract();
   setText('prompt', it && P.mode !== 'drive' ? it.label : '');
   setHTML('hint', P.mode === 'drive'
     ? '<b>W/S</b> gas/brake · <b>A/D</b> steer · <b>Space</b> handbrake · <b>L</b> lights · <b>H</b> horn · <b>E</b> get up'
     : P.mode === 'scope' ? '<b>Mouse</b> aim · <b>Wheel</b> zoom · <b>N</b> night vision · <b>Click</b> photo · <b>E</b> let go'
-    : '<b>WASD</b> walk · <b>E</b> use · <b>1-4</b> gear · <b>Click</b> use gear · <b>I</b> bag · <b>F</b> van lights');
+    : '<b>WASD</b> walk · <b>E</b> use · <b>1-6</b> gear · <b>Click</b> use gear · <b>I</b> bag · <b>F</b> van lights');
   $('#speedBox').hidden = P.mode !== 'drive';
   $('#cross').hidden = P.mode !== 'foot';
   $('#scope').hidden = P.mode !== 'scope';
@@ -1731,6 +1853,8 @@ const ITEMS = [
   { id:'camera',   icon:'📷', name:'Camera',      desc:'Click to take a photo. They go in the bag.' },
   { id:'emf',      icon:'📟', name:'Cryptometer', desc:'Beeps faster near weird stuff. Also near the fridge.' },
   { id:'trailcam', icon:'📹', name:'Trail cams',  desc:'Click to set one up where you are looking: strapped to a tree if there is one, on a stake if not. You carry 4.' },
+  { id:'crossbow', icon:'🏹', name:'Crossbow',    desc:'Click to shoot. Enough hits knock a monster out (Gary 3, Kevin 2, the Lake Thing 3). It also makes them ANGRY.' },
+  { id:'trap',     icon:'🪤', name:'Cage traps',  desc:'Click to set a cage trap on the ground. Knock a monster out next to it to catch it. Gary can\'t resist the sock, Kevin can\'t resist the lantern. More in the crate in the garage.' },
 ];
 let aim = 0, aimHeld = false, aimShot = false, aimHold = 0, aimFov = 72;
 let held = 0, flashOn = false, pendingPhoto = false, lastShot = 0, emfT = 0, emfLevel = 0;
@@ -1766,7 +1890,7 @@ const photoFlash = new THREE.PointLight(0xffffff, 0, 18, 1.2); camera.add(photoF
 
 function drawHotbar() {
   $('#hotbar').innerHTML = ITEMS.map((it, i) => `<div class="slot${i === held ? ' on' : ''}${it.id === 'flash' && flashOn ? ' lit' : ''}"><b>${i + 1}</b>${it.icon}</div>`).join('');
-  $('#itemName').textContent = ITEMS[held].id === 'trailcam' ? 'Trail cams (' + camsLeft() + ' left)' : ITEMS[held].name;
+  $('#itemName').textContent = ITEMS[held].id === 'trailcam' ? 'Trail cams (' + camsLeft() + ' left)' : ITEMS[held].id === 'trap' ? 'Cage traps (' + trapsHeld + ' left)' : ITEMS[held].name;
 }
 function selectItem(i) { if (i === held) return; held = i; click(); drawHotbar(); }
 const CAPTIONS = ['definitely a tree', 'blurry, but convincingly', 'mostly your thumb', 'something? nothing.', 'a very suspicious bush', 'proof (of darkness)', 'the van, looking great', 'that rock again'];
@@ -1780,6 +1904,8 @@ function useItem() {
   else if (id === 'camera') { if (aim > 0.95) takePhoto('handheld'); else aimShot = true; }   // lift it to your eye first
   else if (id === 'emf') toast('Cryptometer reads ' + emfLevel + ' out of 5. ' + (emfLevel >= 4 ? 'Spooky.' : emfLevel >= 2 ? 'Hmm.' : 'Boring. Good.'));
   else if (id === 'trailcam') placeTrailCam();
+  else if (id === 'crossbow') shoot();
+  else if (id === 'trap') placeTrap();
 }
 function takePhoto(kind) {
   const now = performance.now(); if (now - lastShot < 700) return; lastShot = now;
@@ -1802,7 +1928,7 @@ function updItems(dt) {
   const foot = P.mode === 'foot', id = ITEMS[held].id;
   vm.visible = foot && !P.climb;
   if (P.coffee > 0) P.coffee -= dt;
-  for (const k in vmItems) vmItems[k].visible = k === id && !(k === 'trailcam' && camsLeft() <= 0);
+  for (const k in vmItems) vmItems[k].visible = k === id && !(k === 'trailcam' && camsLeft() <= 0) && !(k === 'trap' && trapsHeld <= 0);
   // raising the camera to your eye: it slides up in front of your face, then you look through it
   if (id !== 'camera' || !foot) { aimHeld = false; aimShot = false; aimHold = 0; }
   aimHold = Math.max(0, aimHold - dt);
@@ -1878,7 +2004,7 @@ function whoop(vol) {
   }
 }
 function garyFlee(msg) {
-  if (!gary.vis || gary.state === 'flee') return;
+  if (!gary.vis || ['flee', 'stun', 'trapped'].includes(gary.state)) return;
   if (!amHost()) { requestScare('gary'); if (msg) toast(msg); return; }
   gary.state = 'flee'; gary.t = 4; const pl = nearestPlayer(gary.x, gary.z);
   const a = Math.atan2(gary.x - pl.x, gary.z - pl.z); gary.target = { x: gary.x + Math.sin(a)*60, z: gary.z + Math.cos(a)*60 };
@@ -1886,6 +2012,8 @@ function garyFlee(msg) {
   thud(0.4, 90);
 }
 function garyNext() {
+  const bt = nearestTrap(gary.x, gary.z);   // he can't resist a folded sock
+  if (bt && bt.d < 90 && Math.random() < 0.45) { gary.state = 'bait'; gary.target = { x: bt.x, z: bt.z }; gary.t = 70; return; }
   const pl = pickPlayer();
   const r = Math.random();
   if (r < 0.55) {                       // sneak up and watch someone from the trees
@@ -1898,7 +2026,7 @@ function garyNext() {
     gary.state = 'cam'; gary.cam = c; gary.target = { x: c.x + c.dir.x*8 + c.dir.z*6, z: c.z + c.dir.z*8 - c.dir.x*6 }; gary.t = 60;
   } else { gary.state = 'wander'; gary.target = randomWoods(gary.x, gary.z, 15, 35); gary.t = 25; }
 }
-const G_STATES = ['away', 'wander', 'stalk', 'watch', 'cam', 'flee', 'leave'];
+const G_STATES = ['away', 'wander', 'stalk', 'watch', 'cam', 'flee', 'leave', 'charge', 'stun', 'trapped', 'bait'];
 let fearLevel = 0;
 function updGary(dt) {
   let speed = 0;
@@ -1909,21 +2037,37 @@ function updGary(dt) {
       gary.state = G_STATES[si] || 'away'; gary.vis = !!vis; gary.g.visible = gary.vis;
       if (Math.hypot(x - gary.x, z - gary.z) > 6) { gary.x = x; gary.z = z; } else { gary.x += (x - gary.x)*Math.min(1, dt*6); gary.z += (z - gary.z)*Math.min(1, dt*6); }
       let dy = yaw - gary.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); gary.yaw += dy*Math.min(1, dt*6);
-      speed = gary.state === 'watch' || gary.state === 'away' ? 0 : gary.state === 'flee' ? 8.5 : gary.state === 'stalk' ? 1.9 : 1.4;
+      speed = ['watch', 'away', 'stun', 'trapped'].includes(gary.state) ? 0 : gary.state === 'charge' ? 6.5 : gary.state === 'flee' ? 8.5 : gary.state === 'stalk' ? 1.9 : 1.4;
     }
     if (!gary.vis) return;
   } else {
     if (gary.state === 'away') {
-      gary.t -= dt; gary.g.visible = gary.vis = false;
+      gary.t -= dt; gary.g.visible = gary.vis = false; mhp.gary = HP.gary;
       if (gary.t <= 0) {
         const pl = pickPlayer(), sp = randomWoods(pl.x, pl.z, 45, 70); gary.x = sp.x; gary.z = sp.z;
         gary.vis = gary.g.visible = true; gary.noticed = false; garyNext();
       }
       return;
     }
+    // knocked out, caught, or charging at somebody
+    let special = true;
+    if (gary.state === 'stun' || gary.state === 'trapped') {
+      gary.t -= dt;
+      if (gary.t <= 0) {
+        mhp.gary = HP.gary;
+        if (gary.state === 'stun') { const pl = nearestPlayer(gary.x, gary.z), a = Math.atan2(gary.x - pl.x, gary.z - pl.z); gary.state = 'flee'; gary.t = 5; gary.target = { x: gary.x + Math.sin(a)*60, z: gary.z + Math.cos(a)*60 }; }
+        else { gary.state = 'leave'; gary.target = randomWoods(gary.x, gary.z, 40, 60); gary.t = 14; }
+      }
+    } else if (gary.state === 'charge') {
+      const pl = nearestPlayer(gary.x, gary.z); gary.t -= dt;
+      gary.yaw = Math.atan2(pl.x - gary.x, pl.z - gary.z);
+      if (pl.d > 1.6 && !gary.swipeT) { speed = 6.5; gary.x += (pl.x - gary.x)/pl.d*speed*dt; gary.z += (pl.z - gary.z)/pl.d*speed*dt; }
+      else gary.swipeT = (gary.swipeT || 0) + dt;                       // swing!
+      if (gary.swipeT > 0.5 || gary.t <= 0) { const a = Math.atan2(gary.x - pl.x, gary.z - pl.z); gary.swipeT = 0; gary.state = 'flee'; gary.t = 4; gary.target = { x: gary.x + Math.sin(a)*60, z: gary.z + Math.cos(a)*60 }; }
+    } else special = false;
     const near = nearestPlayer(gary.x, gary.z);
-    if (gary.state !== 'flee' && near.d < 8.5) garyFlee('...it RAN. That was Gary.');
-    if (gary.state === 'watch') {
+    if (!special && gary.state !== 'flee' && near.d < 8.5) garyFlee('...it RAN. That was Gary.');
+    if (special) { /* handled above */ } else if (gary.state === 'watch') {
       const w = gary.watchWho || near;
       gary.t -= dt; gary.yaw = Math.atan2(w.x - gary.x, w.z - gary.z);
       // he creeps closer whenever you are not looking at him
@@ -1948,7 +2092,7 @@ function updGary(dt) {
   }
   const pl = playerXZ(), d = Math.hypot(gary.x - pl.x, gary.z - pl.z);
   // things Gary doesn't like (checked for YOU on every computer)
-  if (gary.state !== 'flee') {
+  if (!['flee', 'stun', 'trapped', 'charge'].includes(gary.state)) {
     if (torch.intensity > 0 && d < 26) {
       const f = new THREE.Vector3(); camera.getWorldDirection(f);
       const to = V(gary.x - camera.position.x, 1.6 - camera.position.y, gary.z - camera.position.z).normalize();
@@ -1977,6 +2121,12 @@ function updGary(dt) {
   if (d < 32) { gary.hb = (gary.hb || 0) - dt; if (gary.hb <= 0) { gary.hb = 0.45 + d/32*0.9; const v = Math.min(0.35, 4/(d + 6)); thud(v, 55); setTimeout(() => thud(v*0.7, 50), 160); } }
   fearLevel = Math.max(fearLevel, gary.state === 'watch' ? clamp((35 - d)/25, 0, 1) : clamp((22 - d)/22, 0, 0.6));
   gary.g.position.set(gary.x, Math.abs(sw)*0.05*k, gary.z); gary.g.rotation.y = gary.yaw;
+  // knocked flat on his back, rattling the cage, or swinging at you
+  gary.fall = (gary.fall || 0) + ((gary.state === 'stun' ? 1 : 0) - (gary.fall || 0))*Math.min(1, dt*4);
+  gary.g.rotation.order = 'YXZ'; gary.g.rotation.x = -gary.fall*1.45;
+  if (gary.state === 'trapped') { gary.g.position.x += (Math.random() - 0.5)*0.03; gary.arms[0].rotation.x = gary.arms[1].rotation.x = -2.2 + Math.sin(performance.now()/60)*0.15; }
+  if (gary.state === 'charge' && !moving) gary.arms[0].rotation.x = gary.arms[1].rotation.x = -2.6 + Math.sin(performance.now()/50)*0.6;
+  if (gary.state === 'charge') fearLevel = Math.max(fearLevel, clamp((30 - d)/20, 0, 1));
   gary.eyeLight.intensity = gary.state === 'watch' ? 0.9 : 0.5;
   if (moving && d < 30) { gary.stepT -= dt; if (gary.stepT <= 0) { gary.stepT = Math.PI/(speed*2.4); thud(Math.min(0.25, 3/(d + 4)), 70); } }
   if (!gary.noticed && d < 40) {
@@ -2034,8 +2184,8 @@ function gradeAll(cam, kind) {
 function scareMonster(who, msg) {
   if (who === 'gary') return garyFlee(msg);
   if (!amHost()) { requestScare(who); if (msg) toast(msg); return; }
-  if (who === 'kevin' && kevin.vis) { kevin.state = 'leave'; kevin.t = 5; }
-  if (who === 'lake' && lakeThing.vis) lakeThing.state = 'sinking';
+  if (who === 'kevin' && kevin.vis && !['stun', 'trapped'].includes(kevin.state)) { kevin.state = 'leave'; kevin.t = 5; }
+  if (who === 'lake' && lakeThing.vis && !['stun', 'trapped', 'lunge'].includes(lakeThing.state)) lakeThing.state = 'sinking';
   if (msg) toast(msg);
 }
 
@@ -2051,18 +2201,26 @@ function lightTargets() {
   const out = [];
   if (van.dome) { const p = rearLamp.getWorldPosition(V()); out.push({ x: p.x, y: p.y + 0.4, z: p.z, w: 1 }); }
   if (camp.lit) out.push({ x: CAMP.x, y: 2.2, z: CAMP.z, w: 1.5 });
+  for (const t of trapList()) out.push({ x: t.x, y: 1.0, z: t.z, w: 1.4 });   // trap lanterns
   for (const pl of allPlayers()) if (pl.fl) out.push({ x: pl.x, y: 2.4, z: pl.z, w: 2 });
   return out;
 }
 function updKevin(dt) {
   if (amHost()) {
     if (kevin.state === 'away') {
-      kevin.t -= dt; kevin.vis = false;
+      kevin.t -= dt; kevin.vis = false; mhp.kevin = HP.kevin;
       if (kevin.t <= 0) { const pl = pickPlayer(), sp = randomWoods(pl.x, pl.z, 35, 55); kevin.x = sp.x; kevin.z = sp.z; kevin.y = 9; kevin.state = 'seek'; kevin.t = rand(45, 70); kevin.vis = true; }
     } else {
       kevin.t -= dt;
       let tx, ty, tz, sp = 4.5;
-      if (kevin.state === 'leave') { const a = Math.atan2(kevin.x, kevin.z); tx = kevin.x + Math.sin(a)*30; tz = kevin.z + Math.cos(a)*30; ty = 16; sp = 7; if (kevin.t <= 0) { kevin.state = 'away'; kevin.t = rand(30, 55); kevin.vis = false; } }
+      if (kevin.state === 'stun' || kevin.state === 'trapped') {   // on the ground, dazed / flapping in the cage
+        tx = kevin.x; tz = kevin.z; ty = kevin.state === 'stun' ? 0.35 : 0.9; sp = 3;
+        if (kevin.t <= 0) { kevin.state = 'leave'; kevin.t = 5; mhp.kevin = HP.kevin; }
+      } else if (kevin.state === 'dive') {                           // straight at your face
+        const pl = nearestPlayer(kevin.x, kevin.z); tx = pl.x; tz = pl.z; ty = 1.5; sp = 10;
+        if (pl.d < 1.4) kevin.swipeT = (kevin.swipeT || 0) + dt;
+        if (kevin.swipeT > 0.35 || kevin.t <= 0) { kevin.state = 'leave'; kevin.t = 5; kevin.swipeT = 0; }
+      } else if (kevin.state === 'leave') { const a = Math.atan2(kevin.x, kevin.z); tx = kevin.x + Math.sin(a)*30; tz = kevin.z + Math.cos(a)*30; ty = 16; sp = 7; if (kevin.t <= 0) { kevin.state = 'away'; kevin.t = rand(30, 55); kevin.vis = false; } }
       else {
         let best = null, bd = 1e9; for (const L of lightTargets()) { const d = Math.hypot(L.x - kevin.x, L.z - kevin.z)/L.w; if (d < bd && d < 90) { bd = d; best = L; } }
         kevin.ph += dt*1.3;
@@ -2073,7 +2231,7 @@ function updKevin(dt) {
       }
       const dx = tx - kevin.x, dy = ty - kevin.y, dz = tz - kevin.z, d = Math.hypot(dx, dy, dz);
       if (d > 0.05) { const st = Math.min(d, sp*dt); kevin.x += dx/d*st; kevin.y += dy/d*st; kevin.z += dz/d*st; kevin.yaw = Math.atan2(dx, dz); }
-      kevin.y += Math.sin(performance.now()/130)*0.01; // erratic moth bobbing
+      if (kevin.state !== 'stun' && kevin.state !== 'trapped') kevin.y += Math.sin(performance.now()/130)*0.01; // erratic moth bobbing
     }
   } else {
     const n = NET.mo && NET.mo.k;
@@ -2082,8 +2240,9 @@ function updKevin(dt) {
   kevin.g.visible = kevin.vis;
   if (!kevin.vis) return;
   kevin.flap += dt*16;
-  for (const w of kevin.wings) w.piv.rotation.z = w.sx*(0.25 + Math.sin(kevin.flap)*0.75);
-  kevin.g.position.set(kevin.x, kevin.y, kevin.z); kevin.g.rotation.y = kevin.yaw;
+  const kst = kevin.state;
+  for (const w of kevin.wings) w.piv.rotation.z = kst === 'stun' ? w.sx*(1.1 + Math.sin(kevin.flap*0.15)*0.1) : w.sx*(0.25 + Math.sin(kevin.flap*(kst === 'trapped' ? 1.6 : 1))*0.75);
+  kevin.g.position.set(kevin.x, kevin.y, kevin.z); kevin.g.rotation.y = kevin.yaw; kevin.g.rotation.z = kst === 'stun' ? 1.2 : 0;
   { const dk = Math.hypot(kevin.x - camera.position.x, kevin.y - camera.position.y, kevin.z - camera.position.z); if (dk < 12 && Math.sin(kevin.flap) > 0.95) thud(Math.min(0.12, 1/(dk + 2)), 180); if (dk < 15) fearLevel = Math.max(fearLevel, 0.35); }
   const pl = playerXZ(), d = Math.hypot(kevin.x - pl.x, kevin.z - pl.z);
   if (!kevin.noticed && d < 25) { kevin.noticed = true; toast('Something huge and fluttery is circling the light...'); }
@@ -2102,12 +2261,14 @@ function updLake(dt) {
   const L = lakeThing;
   if (amHost()) {
     const near = nearestPlayer(LAKE.x, LAKE.z);
-    if (L.state === 'under') { L.t -= dt; L.rise = Math.max(0, L.rise - dt*0.5); if (L.t <= 0 && near.d < 75) { const a = rand(0, TAU), r = rand(0, LAKE.r*0.55); L.x = LAKE.x + Math.cos(a)*r; L.z = LAKE.z + Math.sin(a)*r; L.state = 'rising'; } else if (L.t <= 0) L.t = 5; }
+    if (L.state === 'under') { mhp.lake = HP.lake; L.t -= dt; L.rise = Math.max(0, L.rise - dt*0.5); if (L.t <= 0 && near.d < 75) { const a = rand(0, TAU), r = rand(0, LAKE.r*0.55); L.x = LAKE.x + Math.cos(a)*r; L.z = LAKE.z + Math.sin(a)*r; L.state = 'rising'; } else if (L.t <= 0) L.t = 5; }
     else if (L.state === 'rising') { L.rise = Math.min(1, L.rise + dt*0.3); if (L.rise >= 1) { L.state = 'up'; L.t = rand(12, 20); } }
     else if (L.state === 'up') { L.t -= dt; if (L.t <= 0) L.state = 'sinking'; }
     else if (L.state === 'sinking') { L.rise = Math.max(0, L.rise - dt*0.6); if (L.rise <= 0) { L.state = 'under'; L.t = rand(25, 45); } }
+    else if (L.state === 'stun' || L.state === 'trapped') { L.rise = Math.min(1, L.rise + dt); L.t -= dt; if (L.t <= 0) { L.state = 'sinking'; mhp.lake = HP.lake; } }
+    else if (L.state === 'lunge') { L.t -= dt; if (L.t <= 0) L.state = 'sinking'; }
     const np = nearestPlayer(L.x, L.z);
-    if ((L.state === 'up' || L.state === 'rising') && np.d < 8) { L.state = 'sinking'; toast('It sinks back under. Too close.'); }
+    if ((L.state === 'up' || L.state === 'rising') && np.d < 8) { L.state = 'lunge'; L.t = 0.9; }   // too close: it goes for you
     L.yaw += (Math.atan2(np.x - L.x, np.z - L.z) - L.yaw)*Math.min(1, dt*0.8);
   } else {
     const n = NET.mo && NET.mo.l;
@@ -2118,6 +2279,8 @@ function updLake(dt) {
   L.g.position.set(L.x, -2.9 + L.rise*2.9, L.z); L.g.rotation.y = L.yaw;
   if (L.head) L.head.rotation.x = Math.sin(performance.now()/2200)*0.12 + 0.15;
   if (L.jaw) L.jaw.rotation.x = L.rise > 0.5 ? 0.35 + Math.sin(performance.now()/700)*0.12 : 0.05;
+  if (L.state === 'stun') { if (L.head) L.head.rotation.x = 0.75; if (L.jaw) L.jaw.rotation.x = 0.5; }
+  if (L.state === 'lunge') { if (L.jaw) L.jaw.rotation.x = 0.95; L.g.position.x += Math.sin(L.yaw)*1.8; L.g.position.z += Math.cos(L.yaw)*1.8; }
   if (L.state === 'rising' && L.lastState !== 'rising' && AC) { const d0 = Math.hypot(L.x - camera.position.x, L.z - camera.position.z); const v = Math.min(0.12, 6/(d0 + 10)); const t = AC.currentTime;
     const o = AC.createOscillator(), g = AC.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(70, t); o.frequency.linearRampToValueAtTime(52, t + 2.4);
     const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 300; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.6);
@@ -2131,7 +2294,7 @@ function updLake(dt) {
     const d = Math.hypot(L.x - camera.position.x, L.z - camera.position.z);
     const f = new THREE.Vector3(); camera.getWorldDirection(f);
     const to = V(L.x - camera.position.x, 1.2 - camera.position.y, L.z - camera.position.z).normalize();
-    if (d < 30 && f.dot(to) > 0.95 && L.state !== 'sinking') scareMonster('lake', 'The Lake Thing squints at your flashlight and sinks, disappointed.');
+    if (d < 30 && f.dot(to) > 0.95 && !['sinking', 'stun', 'trapped', 'lunge'].includes(L.state)) scareMonster('lake', 'The Lake Thing squints at your flashlight and sinks, disappointed.');
   }
   if (L.vis && !L.noticed) { const pl = playerXZ(); if (Math.hypot(L.x - pl.x, L.z - pl.z) < 45) { L.noticed = true; toast('Something is rising out of the lake...'); } }
   if (!L.vis) L.noticed = false;
@@ -2154,9 +2317,287 @@ function updPeepers() {
     const on = Math.sin(t*0.25 + p.seed) > -0.1 && Math.sin(t*2.7 + p.seed*3) > -0.93;
     const near = Math.hypot(p.x - pl.x, p.z - pl.z) < 7;
     if (p.g.visible && near && AC) { tone(2400, 0.03, 'square', 0.015); tone(2900, 0.03, 'square', 0.012, 0.05); }   // a tiny chitter as it ducks
-    p.g.visible = on && !near;
+    p.g.visible = on && !near && !(p.hideT > t);
     p.g.lookAt(camera.position.x, 0, camera.position.z);
   }
+}
+
+
+/* ---------------- fighting back: the crossbow, cage traps, and monsters that hit back ----------------
+   Shoot a monster enough and it's knocked out for a bit. Set a cage trap next to it (or let one walk into a trap) and it's caught.
+   Shooting makes them angry: Gary charges, Kevin dive-bombs, and the Lake Thing lunges if you get close. */
+const TRAP_MAX = 3;
+const HP = { gary: 3, kevin: 2, lake: 3 };             // hits to knock each one out
+const mhp = Object.assign({}, HP);
+const TRAPPED = { gary: 0, kevin: 0, lake: 0 };
+const KO = { any: false };
+let trapsHeld = TRAP_MAX, reloadT = 0, hurtCd = 0, lastHurt = -99;
+P.hp = 100;
+const TRAPS = [];
+const ironM = lam(0x3a3c40), sockA = basic(0xc23a2a), sockB = basic(0xece6d6), lanternM = basic(0xffd27a);
+// a box-shaped cage made of bars
+function boxCage(w, h, d, mat = ironM, gap = 0.2) {
+  const g = new THREE.Group(), bar = new THREE.BoxGeometry(0.035, h, 0.035);
+  const perim = [[-w/2, -d/2, w/2, -d/2], [w/2, -d/2, w/2, d/2], [w/2, d/2, -w/2, d/2], [-w/2, d/2, -w/2, -d/2]];
+  for (const [x0, z0, x1, z1] of perim) {
+    const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(2, Math.round(L/gap));
+    for (let i = 0; i < n; i++) { const m = new THREE.Mesh(bar, mat); m.position.set(x0 + (x1 - x0)*i/n, h/2, z0 + (z1 - z0)*i/n); g.add(m); }
+  }
+  for (const y of [0.02, h - 0.02]) for (const [x, z, sx, sz] of [[0, -d/2, w, 0.05], [0, d/2, w, 0.05], [-w/2, 0, 0.05, d], [w/2, 0, 0.05, d]]) { const m = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.05, sz), mat); m.position.set(x, y, z); g.add(m); }
+  for (let i = 1; i < 4; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.03, 0.03), mat); m.position.set(0, h, -d/2 + d*i/4); g.add(m); }
+  return g;
+}
+// a cage trap on the ground: propped up on a stick, a folded sock for bait (Gary can't resist), and a lantern on top (Kevin can't either)
+function trapModel(ghost) {
+  const g = new THREE.Group();
+  const cage = boxCage(1.3, 1.1, 1.3, ghost || ironM); cage.position.z = 0.65; const tilt = new THREE.Group(); tilt.position.z = -0.65; tilt.add(cage); tilt.rotation.x = -0.42; g.add(tilt);
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.62, 5), ghost || lam(0x5a4330)); stick.position.set(0, 0.3, 0.5); stick.rotation.x = 0.15; g.add(stick);
+  for (let k = 0; k < 3; k++) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.035, 0.12), ghost || (k % 2 ? sockB : sockA)); s.position.set(0, 0.02 + k*0.035, -0.05); g.add(s); }
+  const lan = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), ghost || lanternM); lan.position.set(0, 1.55, -0.2); g.add(lan);
+  const hook = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.3, 0.02), ghost || ironM); hook.position.set(0, 1.4, -0.2); g.add(hook);
+  return g;
+}
+const trapGhost = (() => { const g = trapModel(new THREE.MeshBasicMaterial({ color: 0x9fffb0, transparent: true, opacity: 0.3, depthWrite: false })); g.visible = false; scene.add(g); return g; })();
+function trapSpot() {
+  if (P.mode !== 'foot' || P.roof || P.climb || insideVan(toLocal(P.x, P.z)) || inGarage(P.x, P.z)) return null;
+  const f = V(); camera.getWorldDirection(f); f.y = 0; if (f.lengthSq() < 1e-6) return null; f.normalize();
+  return { x: P.x + f.x*1.9, z: P.z + f.z*1.9, yaw: Math.atan2(f.x, f.z) };
+}
+function makeTrap(sp) {
+  const g = trapModel(); g.position.set(sp.x, 0, sp.z); g.rotation.y = sp.yaw; scene.add(g);
+  const t = { g, x: sp.x, z: sp.z };
+  t.look = { pos: () => V(t.x, 0.6, t.z), r: 0.6, label: () => 'Pick up the trap', act: () => removeTrap(t, true), inside: false, world: true, reach: 2.8 };
+  LOOK.push(t.look);
+  return t;
+}
+function removeTrap(t, back) {
+  scene.remove(t.g); TRAPS.splice(TRAPS.indexOf(t), 1);
+  const i = LOOK.indexOf(t.look); if (i >= 0) LOOK.splice(i, 1);
+  if (back) { trapsHeld++; toast('Picked up the trap. (' + trapsHeld + ' in your bag)'); click(); }
+  drawHotbar(); sendPresence(true);
+}
+function placeTrap() {
+  if (trapsHeld <= 0) { toast('No traps left. There are more in the crate in the garage.'); return; }
+  const sp = trapSpot(); if (!sp) { toast('Set traps outside, on the ground.'); return; }
+  trapsHeld--; TRAPS.push(makeTrap(sp));
+  thud(0.3, 300); tone(700, 0.05, 'square', 0.03, 0.12);
+  toast('Trap set. Knock a monster out next to it, or wait: Gary loves socks, and Kevin loves the lantern.');
+  drawHotbar(); sendPresence(true);
+}
+// everyone's traps (yours, plus your friends')
+function trapList() {
+  const L = TRAPS.map(t => ({ x: t.x, z: t.z }));
+  for (const o of others()) { const tr = o.pr.tr; if (Array.isArray(tr)) for (const q of tr.slice(0, 6)) if (Array.isArray(q)) L.push({ x: +q[0], z: +q[1] }); }
+  return L;
+}
+function nearestTrap(x, z) { let best = null; for (const t of trapList()) { const d = Math.hypot(t.x - x, t.z - z); if (!best || d < best.d) best = { x: t.x, z: t.z, d }; } return best; }
+// your friends' traps, drawn on your screen
+const otherTraps = new Map();
+function drawOtherTraps() {
+  const want = new Set();
+  for (const o of others()) { const tr = o.pr.tr; if (Array.isArray(tr)) for (const q of tr.slice(0, 6)) if (Array.isArray(q)) want.add(r2(+q[0]) + ',' + r2(+q[1])); }
+  for (const [k, g] of otherTraps) if (!want.has(k)) { scene.remove(g); otherTraps.delete(k); }
+  for (const k of want) if (!otherTraps.has(k)) { const [x, z] = k.split(',').map(Number); const g = trapModel(); g.position.set(x, 0, z); scene.add(g); otherTraps.set(k, g); }
+}
+
+// ---- the crossbow ----
+const boltG = new THREE.CylinderGeometry(0.012, 0.012, 0.55, 5); boltG.rotateX(Math.PI/2);
+const BOLTS = [];
+function makeBolt() {
+  const g = new THREE.Group(); g.add(new THREE.Mesh(boltG, lam(0x6b4a2e)));
+  for (const r of [0, Math.PI/2]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.003, 0.09), sockA); f.position.z = -0.22; f.rotation.z = r; g.add(f); }
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.06, 5), lam(0xb8bcc2)); tip.rotation.x = Math.PI/2; tip.position.z = 0.3; g.add(tip);
+  scene.add(g); return g;
+}
+// what a bolt can hit, as simple shapes
+function hitShapes() {
+  const out = [];
+  if (gary.vis && gary.state !== 'away') {
+    if (gary.state === 'stun') out.push({ who: 'gary', kind: 'sphere', x: gary.x - Math.sin(gary.yaw)*1.2, y: 0.4, z: gary.z - Math.cos(gary.yaw)*1.2, r: 1.2 });
+    else out.push({ who: 'gary', kind: 'cyl', x: gary.x, z: gary.z, r: 0.55, y0: 0, y1: 2.7 });
+  }
+  if (kevin.vis) out.push({ who: 'kevin', kind: 'sphere', x: kevin.x, y: kevin.y, z: kevin.z, r: 1.15 });
+  if (lakeThing.vis) out.push({ who: 'lake', kind: 'cyl', x: lakeThing.x, z: lakeThing.z, r: 1.0, y0: 0, y1: 3*lakeThing.rise });
+  for (const p of PEEPERS) if (p.g.visible) out.push({ who: 'peeper', kind: 'sphere', x: p.x, y: p.y, z: p.z, r: 0.4, p });
+  return out;
+}
+function rayCyl(o, f, cx, cz, r, y0, y1) {
+  const dx = o.x - cx, dz = o.z - cz, a = f.x*f.x + f.z*f.z; if (a < 1e-8) return null;
+  const b = 2*(dx*f.x + dz*f.z), c = dx*dx + dz*dz - r*r, disc = b*b - 4*a*c; if (disc < 0) return null;
+  const s = Math.sqrt(disc); let t = (-b - s)/(2*a); if (t < 0) t = (-b + s)/(2*a); if (t < 0) return null;
+  const y = o.y + f.y*t; return y >= y0 && y <= y1 ? t : null;
+}
+function raySphere(o, f, cx, cy, cz, r) {
+  const dx = o.x - cx, dy = o.y - cy, dz = o.z - cz, b = dx*f.x + dy*f.y + dz*f.z, c = dx*dx + dy*dy + dz*dz - r*r, disc = b*b - c;
+  if (disc < 0) return null; const t = -b - Math.sqrt(disc); return t >= 0 ? t : (-b + Math.sqrt(disc) >= 0 ? 0 : null);
+}
+function shoot() {
+  if (reloadT > 0) return;
+  reloadT = 0.85;
+  const o = camera.getWorldPosition(V()), f = V(); camera.getWorldDirection(f);
+  let dist = 70, hit = null;
+  for (const m of hitShapes()) { const t = m.kind === 'cyl' ? rayCyl(o, f, m.x, m.z, m.r, m.y0, m.y1) : raySphere(o, f, m.x, m.y, m.z, m.r); if (t !== null && t < dist) { dist = t; hit = m; } }
+  for (const t of trees) { const tt = rayCyl(o, f, t.x, t.z, t.r, 0, 9); if (tt !== null && tt < dist) { dist = tt; hit = null; } }
+  for (const b of BLD) { // buildings stop bolts too (rough box test)
+    for (let s = 0.5; s < dist; s += 0.5) { const x = o.x + f.x*s, z = o.z + f.z*s, y = o.y + f.y*s; if (y < 6 && x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) { dist = s; hit = null; break; } }
+  }
+  if (f.y < -0.01) { const tg = -o.y/f.y; if (tg < dist) { dist = tg; hit = null; } }
+  const g = makeBolt(); g.position.copy(o).addScaledVector(f, 0.5); g.lookAt(g.position.clone().add(f));
+  BOLTS.push({ g, o: g.position.clone(), f: f.clone(), d: 0, end: Math.max(0.6, dist - 0.15), hit, life: 25, done: false });
+  if (BOLTS.length > 30) { const b = BOLTS.shift(); scene.remove(b.g); }
+  cbKick = 1;
+  tone(180, 0.08, 'sawtooth', 0.06); thud(0.25, 900); tone(90, 0.12, 'triangle', 0.05, 0.03);
+}
+let cbKick = 0;
+function boltHit(m) {
+  hitMark = 0.35;
+  thud(0.45, 140);
+  if (m.who === 'peeper') { m.p.hideT = performance.now()/1000 + 40; tone(2600, 0.05, 'square', 0.02); tone(3200, 0.05, 'square', 0.02, 0.06); toast('The peeper squeaks and vanishes. (It\'s fine. It\'s rude, but fine.)'); return; }
+  const name = { gary: 'Gary', kevin: 'Kevin', lake: 'the Lake Thing' }[m.who];
+  toast(pick(['Thwack! Got ' + name + '.', 'Hit! ' + name + ' did not like that.', 'Bullseye. ' + name + ' howls.']));
+  if (amHost()) applyHit(m.who); else requestScare('hit:' + m.who);
+}
+// the host decides what a hit does (so every computer agrees)
+function applyHit(who) {
+  if (who === 'gary') {
+    if (!gary.vis || ['away', 'stun', 'trapped'].includes(gary.state)) return;
+    if (--mhp.gary <= 0) { gary.state = 'stun'; gary.t = 16; gary.swipeT = 0; }
+    else if (Math.random() < 0.7) { gary.state = 'charge'; gary.t = 7; gary.swipeT = 0; }
+    else garyFlee();
+  } else if (who === 'kevin') {
+    if (!kevin.vis || ['away', 'stun', 'trapped'].includes(kevin.state)) return;
+    if (--mhp.kevin <= 0) { kevin.state = 'stun'; kevin.t = 16; }
+    else { kevin.state = 'dive'; kevin.t = 4; kevin.swipeT = 0; }
+  } else if (who === 'lake') {
+    const L = lakeThing; if (!L.vis || ['under', 'stun', 'trapped'].includes(L.state)) return;
+    if (--mhp.lake <= 0) { L.state = 'stun'; L.t = 16; } else L.state = 'sinking';
+  }
+}
+function netEvent(k) { if (typeof k === 'string' && k.startsWith('hit:')) applyHit(k.slice(4)); else scareMonster(k); }
+
+// ---- getting hurt ----
+let hitMark = 0;
+function hurtMe(n, msg) {
+  if (hurtCd > 0 || P.hp <= 0) return;
+  hurtCd = 1.4; lastHurt = performance.now()/1000;
+  P.hp = Math.max(0, P.hp - n);
+  $('#hurt').style.opacity = 0.9; shake = Math.max(shake, 0.6); thud(0.8, 70); thud(0.5, 200);
+  toast(msg);
+  if (P.hp <= 0) knockedOut();
+}
+function knockedOut() {
+  const b = $('#blackout'); b.textContent = '...'; b.style.opacity = 1;
+  setTimeout(() => {
+    P.mode = 'foot'; P.roof = false; P.climb = null; P.falling = false; P.y = 0; aimHeld = aimShot = false;
+    P.x = GX1 - 0.75; P.z = 12.5; P.yaw = 0; P.pitch = -0.05;
+    P.hp = 60; P.warm = 100;
+    b.textContent = 'You wake up in the garage. Your head hurts. Someone left you a juice box.';
+    setTimeout(() => { b.style.opacity = 0; toast('Back in the garage. Rest up, then go get them.'); }, 1800);
+  }, 1100);
+}
+
+// ---- cages and dizzy stars ----
+const CAGES = { gary: boxCage(1.6, 3.1, 1.6), kevin: boxCage(2.3, 1.9, 2.3), lake: boxCage(2.6, 3.6, 2.6) };
+for (const k in CAGES) { CAGES[k].visible = false; scene.add(CAGES[k]); }
+const starTex = canvasTex(64, 64, (c, w, h) => { c.fillStyle = '#ffe27a'; c.font = '52px serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('★', w/2, h/2 + 3); }).tex;
+const STARS = {};
+for (const k of ['gary', 'kevin', 'lake']) {
+  const g = new THREE.Group();
+  for (let i = 0; i < 5; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex, transparent: true, depthWrite: false, fog: false })); s.scale.setScalar(0.28); g.add(s); }
+  g.visible = false; scene.add(g); STARS[k] = g;
+}
+const prevSt = { gary: '', kevin: '', lake: '' };
+const NAMES = { gary: 'Gary', kevin: 'Kevin', lake: 'The Lake Thing' };
+function monsterPos(k) { return k === 'gary' ? gary : k === 'kevin' ? kevin : lakeThing; }
+
+function updCombat(dt) {
+  const now = performance.now()/1000;
+  reloadT = Math.max(0, reloadT - dt); hurtCd = Math.max(0, hurtCd - dt);
+  hitMark = Math.max(0, hitMark - dt); $('#hitmark').style.opacity = hitMark > 0 ? 1 : 0;
+  $('#hurt').style.opacity = Math.max(0, parseFloat($('#hurt').style.opacity || 0) - dt*0.9);
+  // bolts flying
+  for (let i = BOLTS.length - 1; i >= 0; i--) {
+    const b = BOLTS[i];
+    if (!b.done) {
+      b.d = Math.min(b.end, b.d + 75*dt); b.g.position.copy(b.o).addScaledVector(b.f, b.d);
+      if (b.d >= b.end) { b.done = true; if (b.hit) { boltHit(b.hit); scene.remove(b.g); BOLTS.splice(i, 1); continue; } thud(0.15, 600); }
+    } else if ((b.life -= dt) <= 0) { scene.remove(b.g); BOLTS.splice(i, 1); }
+  }
+  // the crossbow kicks back, and shows a bolt when it's loaded
+  cbKick = Math.max(0, cbKick - dt*5);
+  if (vmItems.crossbow) { const c = vmItems.crossbow; c.position.z = c.userData.z0 + cbKick*0.07; c.rotation.x = c.userData.rx0 + cbKick*0.25; c.userData.bolt.visible = reloadT <= 0; }
+  // trap preview
+  trapGhost.visible = false;
+  if (ITEMS[held].id === 'trap' && P.mode === 'foot' && trapsHeld > 0 && ui === null) { const sp = trapSpot(); if (sp) { trapGhost.visible = true; trapGhost.position.set(sp.x, 0, sp.z); trapGhost.rotation.y = sp.yaw; } }
+  drawOtherTraps();
+  // health comes back slowly, faster somewhere safe
+  const l = toLocal(P.x, P.z), safe = inGarage(P.x, P.z) || (P.mode === 'foot' && insideVan(l)) || P.mode === 'drive' || P.mode === 'ride' || P.mode === 'sit';
+  if (P.hp > 0 && (safe || now - lastHurt > 8)) P.hp = Math.min(100, P.hp + (safe ? 8 : 1)*dt);
+  const bars = Math.ceil(P.hp/20);
+  setText('hp', '♥ ' + '▮'.repeat(bars) + '▯'.repeat(5 - bars) + ' ' + (P.hp > 70 ? 'fine' : P.hp > 35 ? 'hurt' : P.hp > 0 ? 'BADLY HURT' : 'out cold'));
+  $('#hp').classList.toggle('low', P.hp <= 35);
+
+  // the host catches monsters in traps
+  if (amHost()) {
+    const L = trapList();
+    const near = (x, z, r) => r > 0 ? L.find(t => Math.hypot(t.x - x, t.z - z) < r) : null;
+    if (gary.vis) {
+      const r = gary.state === 'stun' ? 3.6 : ['wander', 'stalk', 'cam', 'bait', 'leave', 'watch'].includes(gary.state) ? 1.3 : 0;
+      const t = near(gary.x, gary.z, r); if (t) { gary.state = 'trapped'; gary.t = 45; gary.x = t.x; gary.z = t.z; }
+    }
+    if (kevin.vis) {
+      const r = kevin.state === 'stun' ? 3.6 : kevin.state === 'seek' && kevin.y < 3.4 ? 2.9 : 0;
+      const t = near(kevin.x, kevin.z, r); if (t) { kevin.state = 'trapped'; kevin.t = 45; kevin.x = t.x; kevin.z = t.z; }
+    }
+    if (lakeThing.state === 'stun' && L.some(t => Math.hypot(t.x - LAKE.x, t.z - LAKE.z) < LAKE.r + 7)) { lakeThing.state = 'trapped'; lakeThing.t = 45; }
+  }
+  // what just happened (every computer works this out from the monsters' states)
+  for (const k of ['gary', 'kevin', 'lake']) {
+    const m = monsterPos(k), st = m.state, was = prevSt[k];
+    if (st !== was) {
+      const d = Math.hypot(m.x - camera.position.x, m.z - camera.position.z);
+      if (st === 'stun') { KO.any = true; if (d < 80) toast(k === 'gary' ? 'Gary is knocked out cold! Set a trap next to him, quick (key 6).' : k === 'kevin' ? 'Kevin drops out of the sky, dazed. Trap him!' : 'The Lake Thing floats there, dazed. Set a trap on the shore!'); }
+      if (st === 'trapped') {
+        TRAPPED[k]++; if (d < 120) toast('🪤 ' + NAMES[k].toUpperCase() + ' IS TRAPPED! Get a photo before it breaks out.');
+        tone(520, 0.12, 'triangle', 0.05); tone(780, 0.18, 'triangle', 0.05, 0.12);
+        // the trap closed: it's now the cage. Take it out of your bag's count of traps on the ground
+        let best = null, bd = k === 'lake' ? LAKE.r + 8 : 3; for (const t of TRAPS) { const dd = Math.hypot(t.x - m.x, t.z - m.z); if (dd < bd) { bd = dd; best = t; } }
+        if (best) removeTrap(best, false);
+      }
+      if (was === 'trapped' && st !== 'trapped' && d < 60) toast(k === 'gary' ? 'Gary bends the bars and stomps off, sulking.' : k === 'kevin' ? 'Kevin squeezes out between the bars. Moths can do that.' : 'The Lake Thing slips out of the cage and sinks. Disappointed in you.');
+      if (st === 'charge' && d < 50) { toast('Gary is ANGRY. He\'s coming right at you! Run, or shoot!'); whoop(0.14); }
+      if (st === 'dive' && d < 50) toast('Kevin is dive-bombing you!');
+      prevSt[k] = st;
+    }
+    // cage and stars
+    const cage = CAGES[k]; cage.visible = st === 'trapped' && (k !== 'lake' || lakeThing.g.visible);
+    if (cage.visible) { cage.position.set(m.x + (k === 'gary' ? (Math.random() - 0.5)*0.02 : 0), k === 'lake' ? -0.3 : 0, m.z); cage.rotation.y = m.yaw || 0; }
+    const s = STARS[k]; s.visible = st === 'stun';
+    if (s.visible) {
+      const head = k === 'gary' ? V(gary.x - Math.sin(gary.yaw)*2.2, 0.9, gary.z - Math.cos(gary.yaw)*2.2) : k === 'kevin' ? V(kevin.x, kevin.y + 0.7, kevin.z) : V(lakeThing.x, 3.3, lakeThing.z);
+      s.position.copy(head); s.children.forEach((c, i) => { const a = now*3 + i*TAU/5; c.position.set(Math.cos(a)*0.45, Math.sin(now*5 + i)*0.08, Math.sin(a)*0.45); });
+    }
+  }
+  // monsters hitting YOU (each computer checks for its own player)
+  if (P.mode === 'foot' && !insideVan(l) && !inGarage(P.x, P.z)) {
+    const me = camera.position;
+    if (gary.vis && gary.state === 'charge' && Math.hypot(gary.x - me.x, gary.z - me.z) < 2.0) hurtMe(34, pick(['Gary swats you into a bush!', 'WHACK. Gary\'s arms are very long.', 'Gary shoves you over and roars in your face.']));
+    if (kevin.vis && kevin.state === 'dive' && Math.hypot(kevin.x - me.x, kevin.y - me.y, kevin.z - me.z) < 2.0) hurtMe(14, 'Kevin smacks into your face. Moth dust everywhere.');
+    if (lakeThing.state === 'lunge' && Math.hypot(lakeThing.x - me.x, lakeThing.z - me.z) < 7.5) hurtMe(26, 'The Lake Thing lunges out of the water and chomps your coat!');
+  }
+}
+
+// what you hold: the crossbow, and a little cage trap
+{
+  const cb = new THREE.Group(), wood = lam(0x5a3a22), dark = lam(0x2a2b2e);
+  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.44), wood); stock.position.z = 0.02; cb.add(stock);
+  for (const s of [-1, 1]) { const limb = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.022, 0.03), dark); limb.position.set(s*0.12, 0.02, -0.17); limb.rotation.y = s*0.25; cb.add(limb); }
+  const str = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.004, 0.004), basic(0xd8d2c0)); str.position.set(0, 0.02, -0.08); cb.add(str);
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.1, 0.05), wood); grip.position.set(0, -0.06, 0.1); grip.rotation.x = 0.3; cb.add(grip);
+  const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.34, 5), lam(0x8a6a44)); bolt.rotation.x = Math.PI/2; bolt.position.set(0, 0.035, -0.13); cb.add(bolt);
+  cb.position.set(-0.12, 0.04, 0); cb.rotation.set(0.02, 0.05, 0); cb.userData = { bolt, z0: 0, rx0: 0.02 };
+  cb.visible = false; vm.add(cb); vmItems.crossbow = cb;
+  const tr = trapModel(); tr.scale.setScalar(0.13); tr.position.set(-0.02, -0.04, -0.06); tr.rotation.set(0.3, 0.7, 0); tr.visible = false; vm.add(tr); vmItems.trap = tr;
 }
 
 /* ---------------- Gary's folded socks (collectibles) ---------------- */
@@ -2177,6 +2618,8 @@ const camsChecked = new Set();
 /* ---------------- Rick's list (goals) ---------------- */
 const GOALS = [
   { text: 'Photograph Gary (2 stars or better)', done: () => BEST.gary >= 2 },
+  { text: 'Knock out a monster with the crossbow (key 5)', done: () => KO.any },
+  { text: 'Catch a monster in a cage trap (key 6)', done: () => TRAPPED.gary + TRAPPED.kevin + TRAPPED.lake > 0 },
   { text: 'Photograph Kevin the moth (he loves lights: try the campfire)', done: () => BEST.kevin >= 1 },
   { text: 'Find the lake (north-west, see the map) and photograph the Lake Thing', done: () => BEST.lake >= 1 },
   { text: 'Snap a peeper (tiny eyes in the bushes)', done: () => BEST.peeper >= 1 },
@@ -2201,7 +2644,7 @@ function updWarmth(dt) {
   const l = toLocal(P.x, P.z);
   const inVan = (P.mode === 'foot' && insideVan(l)) || P.mode === 'drive' || P.mode === 'ride' || P.mode === 'sit' || (P.mode === 'scope' && !P.roof);
   const fire = (camp.lit && Math.hypot(P.x - CAMP.x, P.z - CAMP.z) < 5) || TOWN_LIGHTS.some(L => L.getWorldPosition(V()).distanceTo(V(P.x, 1.5, P.z)) < 5);   // the campfire, or a warm porch light in town
-  let rate = inVan ? (heater.on ? 9 : 3) : fire ? 7 : -(P.roof ? 1.5 : 0.95)*(P.coffee > 0 ? 0.5 : 1);
+  let rate = inVan ? (heater.on ? 9 : 3) : fire || inGarage(P.x, P.z) ? 7 : -(P.roof ? 1.5 : 0.95)*(P.coffee > 0 ? 0.5 : 1);
   P.warm = clamp(P.warm + rate*dt, 0, 100);
   cozy += ((inVan ? 1 : 0) - cozy)*Math.min(1, dt*3);
   // from outside, the lit van's windows glow warm in the fog; from inside they stay clear
@@ -2392,7 +2835,7 @@ function sendPresence(now) {
   const pr = { on: 1, nm: NET.nick || undefined,
     p: { m: P.mode, x: r2(P.x), z: r2(P.z), y: r2(P.y), yaw: r2(inV ? P.yaw - van.heading : P.yaw), pi: r2(P.pitch), iv: inV ? 1 : 0, lx: r2(l.x), lz: r2(l.z), fl: torch.intensity > 0 ? 1 : 0, w: Math.round(P.warm) },
     sc: { n: NET.scN, k: NET.scK }, rq: { n: NET.rqN, a: NET.rqA },
-    best: BEST, v: null, mo: null, tc: TRAILCAMS.map(c => [r2(c.x), r2(c.y), r2(c.z), r2(c.yaw)]) };
+    best: BEST, v: null, mo: null, tc: TRAILCAMS.map(c => [r2(c.x), r2(c.y), r2(c.z), r2(c.yaw)]), tr: TRAPS.map(t => [r2(t.x), r2(t.z)]) };
   if (amKeeper()) pr.v = { x: r2(van.x), z: r2(van.z), h: r2(van.heading), sp: r2(van.speed), st: r2(van.steer), br: van.braking ? 1 : 0, rt: van.rearT, li: van.lights ? 1 : 0, dm: van.dome ? 1 : 0, ht: heater.on ? 1 : 0, cf: camp.lit ? 1 : 0 };
   if (amHost()) pr.mo = { g: [r2(gary.x), r2(gary.z), r2(gary.yaw), Math.max(0, G_STATES.indexOf(gary.state)), gary.vis ? 1 : 0], k: [r2(kevin.x), r2(kevin.y), r2(kevin.z), r2(kevin.yaw), kevin.vis ? 1 : 0, kevin.state], l: [r2(lakeThing.rise), r2(lakeThing.yaw), r2(lakeThing.x), r2(lakeThing.z), lakeThing.state] };
   NET.room.presence(pr).catch(() => {});
@@ -2456,7 +2899,7 @@ function updNet(dt) {
     if (rq && NET.lastRq[o.peer] === undefined) NET.lastRq[o.peer] = rq.n;
     if (sc && NET.lastSc[o.peer] === undefined) NET.lastSc[o.peer] = sc.n;
     if (rq && rq.n > NET.lastRq[o.peer]) { NET.lastRq[o.peer] = rq.n; if (amKeeper()) applyAction(rq.a); }
-    if (sc && sc.n > NET.lastSc[o.peer]) { NET.lastSc[o.peer] = sc.n; if (amHost()) scareMonster(sc.k); }
+    if (sc && sc.n > NET.lastSc[o.peer]) { NET.lastSc[o.peer] = sc.n; if (amHost()) netEvent(sc.k); }
     // their avatar
     let a = NET.av.get(o.peer);
     if (!a) { a = makeAvatar(o.color); NET.av.set(o.peer, a); toast(nameOf(o) + ' joined the hunt.'); }
@@ -2738,7 +3181,9 @@ addLook(townSpot(-10, 1.2, -7.4), 1.0, 'Grab a coffee from the diner', () => { P
 addLook(townSpot(6, 1.0, -10), 1.2, 'Fill up the van', () => toast('The pump says: CLOSED. It\'s 3 AM. The tank is still somehow full.'), { inside: false, world: true, reach: 3.5 });
 addLook(townSpot(26, 1.2, -7.9), 0.8, 'Knock on the store', () => { thud(0.3, 400); setTimeout(() => thud(0.3, 400), 200); toast('A note on the door: BACK IN 5 MIN. It is dated 1987.'); }, { inside: false, world: true, reach: 3 });
 addLook(townSpot(-22.5, 4.6, 8.4), 1.2, 'Read the motel sign', () => toast('MOTEL · VACANCY (always). Room 6\'s light has been on since Tuesday.'), { inside: false, world: true, reach: 6 });
-addLook(townSpot(9, 1.8, 8.4), 2.4, 'Read the HQ door', () => openNote('VAN HELSING HQ', 'Pine Hollow\'s finest (only) paranormal photography team.\n\nTonight\'s job: get proof. Real, not-blurry proof.\nGary, Kevin, the Lake Thing, the peepers. Photograph them all.\n\nTake the van. Stay warm. Use the flash.\n— Rick'), { inside: false, world: true, reach: 4 });
+addLook(townSpot(GX0 + 0.07, 1.33, 6.2), 0.35, () => GARAGE.openT ? 'Close the garage door' : 'Open the garage door', () => { setGarageDoor(!GARAGE.openT); click(); }, { inside: false, world: true, reach: 2.6 });
+addLook(townSpot(GX1 - 0.6, 0.8, 7.2), 0.6, () => trapsHeld < TRAP_MAX ? 'Grab more cage traps' : 'Trap crate (your bag is full)', () => { if (trapsHeld < TRAP_MAX) { trapsHeld = TRAP_MAX; drawHotbar(); thud(0.3, 300); toast('You take cage traps until you have ' + TRAP_MAX + '. Press 6 to hold one.'); } else toast('You already have ' + TRAP_MAX + ' traps. That\'s all you can carry.'); }, { inside: false, world: true, reach: 2.8 });
+addLook(townSpot(9, 1.8, 8.4), 2.4, 'Read the HQ door', () => openNote('VAN HELSING HQ', 'Pine Hollow\'s finest (only) paranormal photography team.\n\nTonight\'s job: get proof. Real, not-blurry proof.\nGary, Kevin, the Lake Thing, the peepers. Photograph them all.\n\nTake the van. Stay warm. Use the flash.\nIf they get rough: the crossbow is in your bag (5), the cage traps are in the garage crate (6).\n— Rick'), { inside: false, world: true, reach: 4 });
 addLook(townSpot(-3, 1.3, -6.5), 0.6, () => phoneRinging ? 'Answer the ringing payphone' : 'Pick up the payphone', () => { if (phoneRinging) { phoneRinging = false; phoneRingT = rand(40, 80); toast(pick(PHONE_LINES)); } else { tone(425, 1.2, 'sine', 0.04); toast('Dial tone. Nobody to call. Nobody that would answer, anyway.'); } }, { inside: false, world: true, reach: 2.6 });
 addLook(townSpot(2, 1.5, -6), 0.9, 'Read the notice board', () => openNote('PINE HOLLOW NOTICE BOARD', '· MISSING: Gary. Tall. Answers to "Gary". (We think.)\n· LOST: 14 socks. If found, they will be folded.\n· Bake sale CANCELLED due to moths.\n· Do NOT feed anything in the lake.\n· Peepers are NOT pets. Stop leaving them milk.\n· Night bus discontinued. Driver "saw something".'), { inside: false, world: true, reach: 3 });
 const LM_TALK = { cabin: ['Peek through the cabin window', () => openNote('THE OLD CABIN', 'The door is nailed shut. From the INSIDE.\nThrough the window: a table set for two. One plate. One very tall chair.\nOn the wall, in moss: "THANK YOU FOR THE SOCKS"')],
@@ -2825,12 +3270,13 @@ function frame(now) {
     drawTV(dt);
     updItems(dt);
     updGary(dt); updKevin(dt); updLake(dt); updPeepers();
+    updCombat(dt); updGarage(dt);
     updTrailCams(dt);
     updFeeds(dt);
     updWorldFx(dt);
     updWarmth(dt);
   } else if (ui !== 'title') {           // paused or reading: the world (and your friends) keep going
-    updVan(dt); updGary(dt); updKevin(dt); updLake(dt); updWorldFx(dt);
+    updVan(dt); updGary(dt); updKevin(dt); updLake(dt); updWorldFx(dt); updCombat(dt); updGarage(dt);
   } else if (ui === 'title') {
     updWorldFx(dt);
     titleT += dt;
@@ -2896,7 +3342,7 @@ function updTouch() {
     : P.mode === 'sit' ? [['chan', 'Next\nchannel'], null, null, null, null]
     : P.mode === 'ride' ? [null, null, null, null, null]
     : aim > 0.5 ? [['snap', '📸'], ['zin', 'Zoom\n+'], ['zout', 'Zoom\n−'], ['aim', 'Lower'], null]
-    : [['use', { flash: flashOn ? 'Light\noff' : 'Light\non', camera: '📸', emf: 'Read', trailcam: 'Place\ncam' }[id]], id === 'camera' ? ['aim', 'Raise'] : null, null, null, null];
+    : [['use', { flash: flashOn ? 'Light\noff' : 'Light\non', camera: '📸', emf: 'Read', trailcam: 'Place\ncam', crossbow: 'Shoot', trap: 'Set\ntrap' }[id]], id === 'camera' ? ['aim', 'Raise'] : null, null, null, null];
   const sig = P.mode + '|' + (aim > 0.5) + '|' + id + '|' + flashOn;
   if (sig === touchSig) return; touchSig = sig;
   ['tB1', 'tB2', 'tB3', 'tB4', 'tB5'].forEach((bid, i) => { const b = $('#' + bid), d = sets[i]; b.hidden = !d; if (d) { b.dataset.a = d[0]; b.textContent = d[1]; b.style.whiteSpace = 'pre'; } });
@@ -2907,7 +3353,7 @@ $('#startBtn').addEventListener('click', () => {
   $('#title').hidden = true; $('#hud').hidden = false; ui = null;
   initAudio(); lock(true); canvas.focus();
 });
-window.__vanDebug = { aimInfo: () => [aim, aimHeld, aimShot, aimHold, held, pendingPhoto], van, P, interact, keys, rearDoors, photos, gary, kevin, lakeThing, PEEPERS, SOCKS, BEST, NET, LAKE, camp, TRAILCAMS, TC: () => TRAILCAMS, placeTrailCam, makeTrailCam, LOOK, lookTarget, garyFlee, tvObj: () => tv, useItem, selectItem, LAD, get held() { return held; } };
+window.__vanDebug = { knockedOut, GARAGE, TRAPS, TRAPPED, KO, applyHit, shoot, placeTrap, mhp, hurtMe, get trapsHeld() { return trapsHeld; }, aimInfo: () => [aim, aimHeld, aimShot, aimHold, held, pendingPhoto], van, P, interact, keys, rearDoors, photos, gary, kevin, lakeThing, PEEPERS, SOCKS, BEST, NET, LAKE, camp, TRAILCAMS, TC: () => TRAILCAMS, placeTrailCam, makeTrailCam, LOOK, lookTarget, garyFlee, tvObj: () => tv, useItem, selectItem, LAD, get held() { return held; } };
 requestAnimationFrame(frame);
 })();
 </script>
