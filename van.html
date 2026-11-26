@@ -1002,7 +1002,8 @@ const sign = canvasTex(512, 128, (g,w,h) => {
     }
     const sw = Math.min(2.6, b - a);
     const s = new THREE.Mesh(new THREE.PlaneGeometry(sw, sw/4), lam(0xffffff, { map:sign.tex }));
-    s.position.set(side*(HW + 0.03), FLOOR_Y + 0.5, (a + b)/2); s.rotation.y = side*Math.PI/2; VAN.add(s);
+    // above your navy lower panel if the van has one
+    s.position.set(side*(HW + 0.03), (TM.body.panel ? FLOOR_Y + 1.75 : FLOOR_Y + 0.5), (a + b)/2); s.rotation.y = side*Math.PI/2; VAN.add(s);
   }
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => {
     const g = sign.ctx, w = 512, h = 128;

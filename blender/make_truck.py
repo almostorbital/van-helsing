@@ -12,8 +12,30 @@ from mathutils import Vector, Matrix
 OUT = os.path.join(os.path.expanduser('~'), 'Downloads', 'truck AI.blend')
 # Your own van body. If this file is in Downloads, it becomes the shell (turned to face +Y and scaled 1.25x),
 # and everything else (rust, ladder, lights, the whole inside) is fitted around it. Delete or rename it to get the old box van back.
-SHELL_FILE = os.path.join(os.path.expanduser('~'), 'Downloads', 'van better smooth.blend')
-SHELL = os.path.exists(SHELL_FILE)
+# Each of your vans, newest first; the first one found is used. The numbers say how it's turned, scaled and placed,
+# and where its windshield, cab window and dashboard end up (all in the finished van's metres).
+VANS = [
+    dict(file='van for game smooth.blend',
+         k=1.25 / 0.882, move=(0, 0.4345, 0.2433),  # walls at x = +-1.25, back wall at y = -3.1, floor at z = 0
+         solid=0.06,                 # your walls are single sheets: give them (and the doors) 6 cm of thickness
+         roofz=2.586, ri=2.406,      # roof top; ceiling inside is ri - 0.06
+         ws=(3.199, 0.194, 0.81), glass_z=(0.9, 1.86),
+         own_front=True,             # you made the headlights, vent and trim, so don't add mine
+         mats={'BODY': 'vehicle body', 'HEAD LIGHT': 'LIGHT', 'ENGINE VENT': 'grille'},
+         door_outer=1.19, post_x=0.13, arch_x=1.22,
+         mirror_y=3.05, wiper_z=0.92, roof_marker_y=2.85, stripe_end=2.15,
+         cab_glass=(2.2, 3.25, 0.8, 1.95), dash=(2.45, 3.12), hatch=(-0.85, 0.85, -2.8, -0.85), ladder_x=0.14),
+    dict(file='van better smooth.blend',
+         k=1.25, move=(0, 0.235, 0.3175), solid=0, roofz=2.62, ri=2.555,
+         ws=(2.65, 0.225, 0.99), glass_z=(1.0, 2.15), own_front=False, mats={},
+         door_outer=None, post_x=0.115, arch_x=1.245,
+         mirror_y=2.48, wiper_z=1.02, roof_marker_y=2.3, stripe_end=2.85,
+         cab_glass=(0.95, 2.1, 1.25, 2.2), dash=(1.78, 2.2), hatch=None, ladder_x=0.09),
+]
+V = next((v for v in VANS if os.path.exists(os.path.join(os.path.expanduser('~'), 'Downloads', v['file']))), None)
+SHELL = V is not None
+SHELL_FILE = os.path.join(os.path.expanduser('~'), 'Downloads', V['file']) if SHELL else None
+OWN_FRONT = SHELL and V['own_front']
 
 COLORS = {
     'vehicle body': '#cdc2a3',   # old cream paint, gone a bit grubby
@@ -163,9 +185,9 @@ def rust(name, plane, out, cu, cv, ru, rv, sign=1):
 # side profile (y = front/back, z = up): tall flat box, a nearly upright windshield under a roof visor, a short stubby hood
 REAR = -3.1
 if SHELL:
-    ROOFZ, RI = 2.62, 2.555   # outside roof top; RI - 0.06 is the ceiling inside
+    ROOFZ, RI = V['roofz'], V['ri']   # outside roof top; RI - 0.06 is the ceiling inside
     def ws_y(z, inset=0.0):    # where your windshield is at height z
-        return 2.65 - 0.225 * (z - 0.99) - inset
+        return V['ws'][0] - V['ws'][1] * (z - V['ws'][2]) - inset
 else:
     ROOFZ = RI = 2.45
     def ws_y(z, inset=0.0):  # where the windshield is at height z
@@ -183,9 +205,31 @@ if SHELL:
     for o in bpy.context.view_layer.objects: o.select_set(o is src_ob)
     for md in list(src_ob.modifiers): bpy.ops.object.modifier_apply(modifier=md.name)
     # turn it round (your van's front points along -Y), scale it 1.25x, floor at z = 0, back wall at y = REAR
-    src_ob.matrix_world = Matrix.Translation((0, 0.235, 0.3175)) @ Matrix.Scale(1.25, 4) @ Matrix.Rotation(math.pi, 4, 'Z') @ src_ob.matrix_world
+    src_ob.matrix_world = Matrix.Translation(V['move']) @ Matrix.Scale(V['k'], 4) @ Matrix.Rotation(math.pi, 4, 'Z') @ src_ob.matrix_world
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    src_ob.data.materials.clear(); src_ob.data.materials.append(mat('vehicle body'))
+    if V['solid']:
+        so = src_ob.modifiers.new('thickness', 'SOLIDIFY'); so.thickness = V['solid']; so.offset = -1; so.use_even_offset = False; so.use_quality_normals = True
+        bpy.ops.object.modifier_apply(modifier=so.name)
+        # redo the shading on the thicker shell: smooth over the rounded edges, flat on the flat panels
+        bpy.ops.mesh.customdata_custom_splitnormals_clear()
+        bm = bmesh.new(); bm.from_mesh(src_ob.data)
+        for e in bm.edges:
+            e.smooth = len(e.link_faces) == 2 and e.calc_face_angle(math.pi) < math.radians(35)
+        for f in bm.faces: f.smooth = True
+        bm.to_mesh(src_ob.data); bm.free()
+    # your colours: the body gets the old cream paint, your headlights glow; the rest keep the colour you gave them
+    for i, um in enumerate(src_ob.data.materials):
+        nm = (um.name if um else 'vehicle body').split('.')[0].strip()
+        tgt = next((t for key, t in V['mats'].items() if key in nm.upper()), None)
+        if tgt is None:
+            tgt = nm.lower() if nm.lower() not in COLORS else 'your ' + nm.lower()
+            if tgt not in COLORS:
+                c = um.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value if um and um.use_nodes else um.diffuse_color
+                srgb = [(1.055 * x ** (1 / 2.4) - 0.055) if x > 0.0031308 else 12.92 * x for x in c[:3]]
+                COLORS[tgt] = '#%02x%02x%02x' % tuple(max(0, min(255, round(x * 255))) for x in srgb)
+        src_ob.data.materials[i] = mat(tgt)
+    if not V['mats']:
+        src_ob.data.materials.clear(); src_ob.data.materials.append(mat('vehicle body'))
     bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.mesh.separate(type='LOOSE'); bpy.ops.object.mode_set(mode='OBJECT')
     parts = sorted([o for o in VAN.objects if o.name.startswith('body')], key=lambda o: len(o.data.vertices), reverse=True)
@@ -198,17 +242,18 @@ if SHELL:
         shift = REAR - max(ys)
         # no post between the doors (you'd walk through it), so each door grows a little to meet in the middle
         outer = max(abs(x) for x in xs); inner = min(abs(x) for x in xs)
-        k = (outer - 0.004) / (outer - inner)
+        new_outer = V['door_outer'] or outer
+        k = (new_outer - 0.004) / (outer - inner)
         for v in d.data.vertices:
             v.co.y += shift
             sx = 1 if v.co.x > 0 else -1
-            v.co.x = sx * (outer - (outer - abs(v.co.x)) * k)
+            v.co.x = sx * (new_outer - (outer - abs(v.co.x)) * k)
         xs = [v.co.x for v in d.data.vertices]
-        SHELL_DOORS.append((d.name, min(xs), max(xs)))
+        SHELL_DOORS.append((d.name, min(xs), max(xs), min(v.co.y for v in d.data.vertices)))
     # take out the post in the middle of the back doorway
     DOOR_TOP = max(v.co.z for v in parts[1].data.vertices)
     bm = bmesh.new(); bm.from_mesh(body.data)
-    inpost = lambda v: abs(v.co.x) < 0.115 and v.co.y < REAR + 0.12 and -0.01 < v.co.z < DOOR_TOP + 0.12
+    inpost = lambda v: abs(v.co.x) < V['post_x'] and v.co.y < REAR + 0.12 and -0.01 < v.co.z < DOOR_TOP + 0.12
     post = [f for f in bm.faces if all(inpost(v) for v in f.verts)
             or (abs(f.normal.x) > 0.99 and max(abs(v.co.x) for v in f.verts) < 0.002 and sum(inpost(v) for v in f.verts) >= 2)]  # the seam down the middle
     print('POST FACES REMOVED', len(post))
@@ -221,7 +266,7 @@ if SHELL:
     lifted = []
     for i in range(330):
         y = -3.1 + i * 0.02
-        h = tree.ray_cast(Vector((1.245, y, -1.0)), Vector((0, 0, 1)), 3.0)
+        h = tree.ray_cast(Vector((V['arch_x'], y, -1.0)), Vector((0, 0, 1)), 3.0)
         if h[0] is not None and 0.03 < h[0].z < 0.9: lifted.append(y)
     groups = []
     for y in lifted:
@@ -232,8 +277,23 @@ if SHELL:
     if len(centres) >= 2: ARCH_F, ARCH_R = max(centres), min(centres)
     scene['arch_front'] = ARCH_F; scene['arch_rear'] = ARCH_R
     # glass in your windshield
-    GL = [(ws_y(2.15, 0.035), 2.15), (ws_y(2.15, 0.025), 2.15), (ws_y(1.0, 0.025), 1.0), (ws_y(1.0, 0.035), 1.0)]
+    g0z, g1z = V['glass_z']; gi = 0.035 + V['solid'] / 2
+    GL = [(ws_y(g1z, gi), g1z), (ws_y(g1z, gi - 0.01), g1z), (ws_y(g0z, gi - 0.01), g0z), (ws_y(g0z, gi), g0z)]
     prism('windshield glass', GL, -1.15, 1.15, 'window')
+    # glass in the windows of your back doors: find the holes by looking straight through each door
+    from mathutils.bvhtree import BVHTree as _B
+    for nm, x0, x1, yout in SHELL_DOORS:
+        d = bpy.data.objects[nm]; me = d.data
+        t = _B.FromPolygons([v.co.copy() for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
+        z0d, z1d = min(v.co.z for v in me.vertices), max(v.co.z for v in me.vertices)
+        holes = []
+        for i in range(1, 40):
+            for j in range(1, 60):
+                x, z = x0 + (x1 - x0) * i / 40, z0d + (z1d - z0d) * j / 60
+                if t.ray_cast(Vector((x, REAR - 1, z)), Vector((0, 1, 0)), 2)[0] is None: holes.append((x, z))
+        if holes:
+            hx, hz = [h[0] for h in holes], [h[1] for h in holes]
+            box(nm + ' glass', min(hx) - 0.02, max(hx) + 0.02, (yout + REAR) / 2 - 0.005, (yout + REAR) / 2 + 0.005, min(hz) - 0.02, max(hz) + 0.02, 'window')
 else:
     OUTER = [(REAR, -0.12), (2.95, -0.12), (3.1, 0.05), (3.12, 0.85), (3.0, 1.05), (2.2, 1.2), (2.12, 1.3),
              (1.97, 2.3), (2.1, 2.33), (2.1, ROOFZ), (REAR, ROOFZ)]
@@ -278,33 +338,40 @@ ARCHES = (('front', ARCH_F), ('rear', ARCH_R))
 for sx in (-1, 1):
     s = 'L' if sx < 0 else 'R'
     x0, x1 = sorted((sx * 1.25, sx * 1.257))
-    box('stripe %s' % s, x0, x1, REAR + 0.06, 2.85, 0.86, 0.98, 'stripe')
-    box('pinstripe %s' % s, x0, x1, REAR + 0.06, 2.85, 0.78, 0.81, 'stripe')
+    SE = V['stripe_end'] if SHELL else 2.85
+    box('stripe %s' % s, x0, x1, REAR + 0.06, SE, 0.86, 0.98, 'stripe')
+    box('pinstripe %s' % s, x0, x1, REAR + 0.06, SE, 0.78, 0.81, 'stripe')
     if not SHELL: box('cab door seam %s' % s, x0, x1, 0.93, 0.955, 0.05, 2.25, 'trim')
     # mirrors on long arms, like a delivery van
     ax0, ax1 = sorted((sx * 1.22, sx * 1.5))
-    MY = 2.48 if SHELL else 2.0
+    MY = V['mirror_y'] if SHELL else 2.0
     box('mirror arm %s' % s, ax0, ax1, MY, MY + 0.04, 1.62, 1.66, 'trim')
     mx0, mx1 = sorted((sx * 1.46, sx * 1.53))
     box('mirror %s' % s, mx0, mx1, MY - 0.06, MY + 0.06, 1.4, 1.9, 'trim')
     # amber marker lights on the sides
     kx0, kx1 = sorted((sx * 1.25, sx * 1.265))
-    box('marker front %s' % s, kx0, kx1, 2.75, 2.88, 0.35 if SHELL else 0.55, 0.42 if SHELL else 0.62, 'marker')
+    if not OWN_FRONT: box('marker front %s' % s, kx0, kx1, 2.75, 2.88, 0.35 if SHELL else 0.55, 0.42 if SHELL else 0.62, 'marker')
     box('marker rear %s' % s, kx0, kx1, REAR + 0.15, REAR + 0.3, 2.15, 2.22, 'marker')
     # tail lights in the corners beside the doorway
-    tx0, tx1 = sorted((sx * 1.13, sx * 1.215))
-    box('tail light %s' % s, tx0, tx1, REAR - 0.015, REAR + 0.01, 0.45, 1.15, 'TAIL LIGHTS')
+    if OWN_FRONT:   # your doors fill the whole back, so the tail lights go on the ends of the side walls
+        tx0, tx1 = sorted((sx * 1.2, sx * 1.28))
+        box('tail light %s' % s, tx0, tx1, REAR - 0.075, REAR - 0.005, 0.45, 1.15, 'TAIL LIGHTS')
+    else:
+        tx0, tx1 = sorted((sx * 1.13, sx * 1.215))
+        box('tail light %s' % s, tx0, tx1, REAR - 0.015, REAR + 0.01, 0.45, 1.15, 'TAIL LIGHTS')
     # rear wheel tubs inside (cover the wheel tops)
     ux0, ux1 = sorted((sx * 0.84, sx * 1.19))
     box('wheel tub %s' % s, ux0, ux1, ARCH_R - 0.6, ARCH_R + 0.6, 0, 0.5, 'inside')
 # roof marker lights along the visor
 for i in range(5):
     x = -0.5 + i * 0.25
-    RMY = 2.3 if SHELL else 1.98
+    RMY = V['roof_marker_y'] if SHELL else 1.98
     box('roof marker %d' % i, x - 0.05, x + 0.05, RMY, RMY + 0.08, RI - 0.02, ROOFZ + 0.05, 'marker')
 
 # front end: grille, headlights, bumper
-if SHELL:   # your nose: a flat face from the ground up to ~0.57 at y = NOSE, then the hood slopes back
+if OWN_FRONT:   # you made your own headlights and engine vent
+    pass
+elif SHELL:   # your nose: a flat face from the ground up to ~0.57 at y = NOSE, then the hood slopes back
     NOSE = 3.25
     box('grille', -0.5, 0.5, NOSE - 0.02, NOSE + 0.012, 0.16, 0.46, 'grille')
     for i, z in enumerate((0.23, 0.31, 0.39)):
@@ -327,7 +394,7 @@ box('rear step bumper', -1.25, 1.25, REAR - 0.22, REAR - 0.07, -0.12, -0.01, 'bu
 
 # ladder on the right back corner, up and over the roof edge
 LY = (-2.98, -2.62)  # the two rails
-LX = 0.09 if SHELL else 0.0   # push it out past the roof lip
+LX = V['ladder_x'] if SHELL else 0.0   # push it out past the roof lip
 for i, y in enumerate(LY):
     box('ladder rail %d' % i, 1.29 + LX, 1.33 + LX, y - 0.02, y + 0.02, 0.35, ROOFZ + 0.3, 'ladder')
     box('ladder hoop %d' % i, 1.0, 1.33 + LX, y - 0.02, y + 0.02, ROOFZ + 0.26, ROOFZ + 0.3, 'ladder')
@@ -340,7 +407,7 @@ while z < ROOFZ + 0.2:
 
 # ---------------- rust ----------------
 def off_glass(sx, y, z, ry, rz):  # keep rust off the windows
-    boxes = [(1.0 - 0.05, 2.1, 1.25, 2.2)] + ([(WIN[0] - 0.08, WIN[1] + 0.08, WIN[2] - 0.08, WIN[3] + 0.08)] if sx < 0 else [])
+    boxes = [V['cab_glass'] if SHELL else (1.0 - 0.05, 2.1, 1.25, 2.2)] + ([(WIN[0] - 0.08, WIN[1] + 0.08, WIN[2] - 0.08, WIN[3] + 0.08)] if sx < 0 else [])
     return all(y + ry < a or y - ry > b or z + rz < c or z - rz > d for a, b, c, d in boxes)
 def spot(sx):
     while True:
@@ -367,11 +434,14 @@ for sx in (-1, 1):
 for k, y in enumerate(() if SHELL else (WIN[0] + 0.1, WIN[1] - 0.15)):
     plate('rust window drip %d' % k, 'x', (-1.268, -1.265), y, WIN[2] - 0.25, 0.03, 0.22, 'rust', jag=0.2, n=8)
 # roof
+HATCH = V['hatch'] if SHELL else None
 for k in range(6):
-    plate('rust roof %d' % k, 'z', (ROOFZ + 0.002, ROOFZ + 0.006), RNG.uniform(-0.9, 0.9), RNG.uniform(-2.8, 1.6),
-          RNG.uniform(0.1, 0.35), RNG.uniform(0.1, 0.4), 'rust' if k % 2 else 'rust dark')
+    while True:
+        rx, ry, rw, rh = RNG.uniform(-0.9, 0.9), RNG.uniform(-2.8, 1.6), RNG.uniform(0.1, 0.35), RNG.uniform(0.1, 0.4)
+        if not HATCH or rx + rw < HATCH[0] or rx - rw > HATCH[1] or ry + rh < HATCH[2] or ry - rh > HATCH[3]: break
+    plate('rust roof %d' % k, 'z', (ROOFZ + 0.002, ROOFZ + 0.006), rx, ry, rw, rh, 'rust' if k % 2 else 'rust dark')
 # front, under the headlights and around the bumper
-for sx in (-1, 1):
+for sx in (() if OWN_FRONT else (-1, 1)):
     rust('rust nose %s' % ('L' if sx < 0 else 'R'), 'y', 3.26 if SHELL else 3.11, sx * 0.85, 0.12 if SHELL else 0.22, 0.25, 0.08 if SHELL else 0.1)
 # back corners beside the doors
 for sx in (-1, 1):
@@ -379,13 +449,13 @@ for sx in (-1, 1):
 
 # ---------------- back doors ----------------
 if SHELL:   # your doors, with the teal stripe carried over and some rust along the bottom
-    for nm, x0, x1 in SHELL_DOORS:
+    for nm, x0, x1, yo in SHELL_DOORS:
         sx = -1 if nm.endswith('L') else 1; c = (x0 + x1) / 2
-        box(nm + ' stripe', x0 + 0.02, x1 - 0.02, REAR - 0.044, REAR - 0.036, 0.86, 0.98, 'stripe')
-        box(nm + ' pinstripe', x0 + 0.02, x1 - 0.02, REAR - 0.044, REAR - 0.036, 0.78, 0.81, 'stripe')
-        plate(nm + ' rust', 'y', (REAR - 0.05, REAR - 0.046), c, 0.2, 0.3, 0.1, 'rust')
-        plate(nm + ' rust pit', 'y', (REAR - 0.054, REAR - 0.05), c - sx * 0.05, 0.18, 0.15, 0.05, 'rust dark', jag=0.6)
-        plate(nm + ' rust spot', 'y', (REAR - 0.05, REAR - 0.046), c + sx * 0.2, 1.15, 0.07, 0.05, 'rust')
+        box(nm + ' stripe', x0 + 0.02, x1 - 0.02, yo - 0.008, yo, 0.86, 0.98, 'stripe')
+        box(nm + ' pinstripe', x0 + 0.02, x1 - 0.02, yo - 0.008, yo, 0.78, 0.81, 'stripe')
+        plate(nm + ' rust', 'y', (yo - 0.014, yo - 0.01), c, 0.2, 0.3, 0.1, 'rust')
+        plate(nm + ' rust pit', 'y', (yo - 0.018, yo - 0.014), c - sx * 0.05, 0.18, 0.15, 0.05, 'rust dark', jag=0.6)
+        plate(nm + ' rust spot', 'y', (yo - 0.014, yo - 0.01), c + sx * 0.2, 0.62, 0.07, 0.05, 'rust')
 else:
     for sx in (-1, 1):
         s = 'L' if sx < 0 else 'R'
@@ -404,8 +474,8 @@ else:
         plate('door %s rust spot' % s, 'y', (REAR - 0.075, REAR - 0.071), sx * 0.75, 1.1, 0.08, 0.06, 'rust')
 
 # ---------------- inside ----------------
-DASH_BACK = 1.78 if SHELL else ws_y(1.3, 0.06) - 0.42
-box('dashboard', -1.19, 1.19, DASH_BACK, 2.2 if SHELL else ws_y(1.3, 0.06), 0, 0.95, 'dashboard')
+DASH_BACK = V['dash'][0] if SHELL else ws_y(1.3, 0.06) - 0.42
+box('dashboard', -1.19, 1.19, DASH_BACK, V['dash'][1] if SHELL else ws_y(1.3, 0.06), 0, 0.95, 'dashboard')
 g0, g1 = DASH_BACK + 0.07, DASH_BACK + 0.35
 prism('gauge pod', [(g0, 0.95), (g1, 0.95), (g1, 1.1), (g0, 0.97)], -1.05, -0.35, 'dashboard')
 prism('dashboard computer', [(g0, 0.975), (g1, 1.105), (g1, 1.125), (g0, 0.995)], -1.03, -0.37, 'dashboard computer')
@@ -430,19 +500,20 @@ for sx in (-1, 1):
             z += 0.22
 # roof seam rail along both top edges
 for sx in (-1, 1):
-    box('roof rail %s' % ('L' if sx < 0 else 'R'), *sorted((sx * 1.16, sx * 1.22)), REAR + 0.1, 1.95, ROOFZ, ROOFZ + 0.035, 'trim')
+    box('roof rail %s' % ('L' if sx < 0 else 'R'), *sorted((sx * 1.16, sx * 1.22)), REAR + 0.1, V['dash'][0] if SHELL else 1.95, ROOFZ, ROOFZ + 0.035, 'trim')
 # windshield wipers, parked at the bottom
 for sx in (-1, 1):
-    WZ = 1.02 if SHELL else 1.45
+    WZ = V['wiper_z'] if SHELL else 1.45
     box('wiper %s' % ('L' if sx < 0 else 'R'), sx * 0.55 - 0.42, sx * 0.55 + 0.42, ws_y(WZ) + 0.012, ws_y(WZ) + 0.03, WZ - 0.01, WZ + 0.01, 'trim')
 # amber turn signals beside the headlights
-for sx in (-1, 1):
+for sx in (() if OWN_FRONT else (-1, 1)):
     box('turn signal %s' % ('L' if sx < 0 else 'R'), *sorted((sx * 1.05, sx * 1.2)), *((3.24, 3.27, 0.28, 0.38) if SHELL else (3.1, 3.135, 0.5, 0.62)), 'marker')
 # radio antenna (for listening to static), roof vent, fuel cap, mud flaps
 cyl('antenna base', 'z', (1.0, 1.6, ROOFZ + 0.02), 0.04, 0.05, 'trim', segs=10)
 cyl('antenna', 'z', (1.0, 1.6, ROOFZ + 0.42), 0.008, 0.8, 'chrome', segs=6)
-box('roof vent', -0.35, 0.35, -2.55, -2.0, ROOFZ, ROOFZ + 0.1, 'trim')
-box('roof vent lid', -0.38, 0.38, -2.58, -1.97, ROOFZ + 0.1, ROOFZ + 0.13, 'bumper')
+if not (SHELL and V['hatch']):   # your roof hatch is already there
+    box('roof vent', -0.35, 0.35, -2.55, -2.0, ROOFZ, ROOFZ + 0.1, 'trim')
+    box('roof vent lid', -0.38, 0.38, -2.58, -1.97, ROOFZ + 0.1, ROOFZ + 0.13, 'bumper')
 cyl('fuel cap', 'x', (1.255, -0.35, 0.55), 0.08, 0.03, 'chrome', segs=14)
 for sx in (-1, 1):
     box('mud flap %s' % ('L' if sx < 0 else 'R'), *sorted((sx * 0.95, sx * 1.22)), ARCH_R - 0.6, ARCH_R - 0.58, -0.38, 0.0, 'trim')
