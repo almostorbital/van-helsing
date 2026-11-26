@@ -10,6 +10,10 @@ import bpy, bmesh, math, os
 from mathutils import Vector, Matrix
 
 OUT = os.path.join(os.path.expanduser('~'), 'Downloads', 'truck AI.blend')
+# Your own van body. If this file is in Downloads, it becomes the shell (turned to face +Y and scaled 1.25x),
+# and everything else (rust, ladder, lights, the whole inside) is fitted around it. Delete or rename it to get the old box van back.
+SHELL_FILE = os.path.join(os.path.expanduser('~'), 'Downloads', 'van better smooth.blend')
+SHELL = os.path.exists(SHELL_FILE)
 
 COLORS = {
     'vehicle body': '#cdc2a3',   # old cream paint, gone a bit grubby
@@ -157,48 +161,118 @@ def rust(name, plane, out, cu, cv, ru, rv, sign=1):
 
 # ---------------- body shell: a boxy step van ----------------
 # side profile (y = front/back, z = up): tall flat box, a nearly upright windshield under a roof visor, a short stubby hood
-REAR, ROOFZ = -3.1, 2.45
-OUTER = [(REAR, -0.12), (2.95, -0.12), (3.1, 0.05), (3.12, 0.85), (3.0, 1.05), (2.2, 1.2), (2.12, 1.3),
-         (1.97, 2.3), (2.1, 2.33), (2.1, ROOFZ), (REAR, ROOFZ)]
-body = prism('body', OUTER, -1.25, 1.25, 'vehicle body')
-bev = body.modifiers.new('rounded edges', 'BEVEL')
-bev.width = 0.06; bev.segments = 3; bev.limit_method = 'ANGLE'; bev.angle_limit = math.radians(25)
+REAR = -3.1
+if SHELL:
+    ROOFZ, RI = 2.62, 2.555   # outside roof top; RI - 0.06 is the ceiling inside
+    def ws_y(z, inset=0.0):    # where your windshield is at height z
+        return 2.65 - 0.225 * (z - 0.99) - inset
+else:
+    ROOFZ = RI = 2.45
+    def ws_y(z, inset=0.0):  # where the windshield is at height z
+        return 2.12 - 0.15 * (z - 1.3) - inset
+WIN = (-2.35, -0.85, 1.3, 1.95)  # the side window (old box van only): y from, y to, z from, z to
+ARCH_F, ARCH_R = 2.4, -1.85
 
-def ws_y(z, inset=0.0):  # where the windshield is at height z
-    return 2.12 - 0.15 * (z - 1.3) - inset
+if SHELL:
+    # ---------------- body shell: your van ----------------
+    with bpy.data.libraries.load(SHELL_FILE) as (src, dst):
+        dst.objects = [n for n in src.objects]
+    src_ob = max((o for o in dst.objects if o is not None and o.type == 'MESH'), key=lambda o: len(o.data.polygons))
+    VAN.objects.link(src_ob); src_ob.name = 'body'
+    bpy.context.view_layer.objects.active = src_ob
+    for o in bpy.context.view_layer.objects: o.select_set(o is src_ob)
+    for md in list(src_ob.modifiers): bpy.ops.object.modifier_apply(modifier=md.name)
+    # turn it round (your van's front points along -Y), scale it 1.25x, floor at z = 0, back wall at y = REAR
+    src_ob.matrix_world = Matrix.Translation((0, 0.235, 0.3175)) @ Matrix.Scale(1.25, 4) @ Matrix.Rotation(math.pi, 4, 'Z') @ src_ob.matrix_world
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    src_ob.data.materials.clear(); src_ob.data.materials.append(mat('vehicle body'))
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.mesh.separate(type='LOOSE'); bpy.ops.object.mode_set(mode='OBJECT')
+    parts = sorted([o for o in VAN.objects if o.name.startswith('body')], key=lambda o: len(o.data.vertices), reverse=True)
+    body = parts[0]; body.name = 'body'
+    # the two smaller pieces are your back doors: close them onto the back of the van
+    SHELL_DOORS = []
+    for d in parts[1:3]:
+        xs = [v.co.x for v in d.data.vertices]; ys = [v.co.y for v in d.data.vertices]
+        d.name = 'door %s' % ('L' if sum(xs) < 0 else 'R')
+        shift = REAR - max(ys)
+        # no post between the doors (you'd walk through it), so each door grows a little to meet in the middle
+        outer = max(abs(x) for x in xs); inner = min(abs(x) for x in xs)
+        k = (outer - 0.004) / (outer - inner)
+        for v in d.data.vertices:
+            v.co.y += shift
+            sx = 1 if v.co.x > 0 else -1
+            v.co.x = sx * (outer - (outer - abs(v.co.x)) * k)
+        xs = [v.co.x for v in d.data.vertices]
+        SHELL_DOORS.append((d.name, min(xs), max(xs)))
+    # take out the post in the middle of the back doorway
+    DOOR_TOP = max(v.co.z for v in parts[1].data.vertices)
+    bm = bmesh.new(); bm.from_mesh(body.data)
+    inpost = lambda v: abs(v.co.x) < 0.115 and v.co.y < REAR + 0.12 and -0.01 < v.co.z < DOOR_TOP + 0.12
+    post = [f for f in bm.faces if all(inpost(v) for v in f.verts)
+            or (abs(f.normal.x) > 0.99 and max(abs(v.co.x) for v in f.verts) < 0.002 and sum(inpost(v) for v in f.verts) >= 2)]  # the seam down the middle
+    print('POST FACES REMOVED', len(post))
+    bmesh.ops.delete(bm, geom=post, context='FACES')
+    bm.to_mesh(body.data); bm.free()
+    for o in parts[3:]: o.name = 'body bit'
+    # find your wheel arches: where the bottom of the side wall lifts up
+    from mathutils.bvhtree import BVHTree
+    dgb = bpy.context.evaluated_depsgraph_get(); tree = BVHTree.FromObject(body, dgb)
+    lifted = []
+    for i in range(330):
+        y = -3.1 + i * 0.02
+        h = tree.ray_cast(Vector((1.245, y, -1.0)), Vector((0, 0, 1)), 3.0)
+        if h[0] is not None and 0.03 < h[0].z < 0.9: lifted.append(y)
+    groups = []
+    for y in lifted:
+        if groups and y - groups[-1][-1] < 0.05: groups[-1].append(y)
+        else: groups.append([y])
+    centres = [(g[0] + g[-1]) / 2 for g in groups if len(g) > 3]
+    print('ARCHES FOUND', [round(c, 2) for c in centres])
+    if len(centres) >= 2: ARCH_F, ARCH_R = max(centres), min(centres)
+    scene['arch_front'] = ARCH_F; scene['arch_rear'] = ARCH_R
+    # glass in your windshield
+    GL = [(ws_y(2.15, 0.035), 2.15), (ws_y(2.15, 0.025), 2.15), (ws_y(1.0, 0.025), 1.0), (ws_y(1.0, 0.035), 1.0)]
+    prism('windshield glass', GL, -1.15, 1.15, 'window')
+else:
+    OUTER = [(REAR, -0.12), (2.95, -0.12), (3.1, 0.05), (3.12, 0.85), (3.0, 1.05), (2.2, 1.2), (2.12, 1.3),
+             (1.97, 2.3), (2.1, 2.33), (2.1, ROOFZ), (REAR, ROOFZ)]
+    body = prism('body', OUTER, -1.25, 1.25, 'vehicle body')
+    bev = body.modifiers.new('rounded edges', 'BEVEL')
+    bev.width = 0.06; bev.segments = 3; bev.limit_method = 'ANGLE'; bev.angle_limit = math.radians(25)
 
-# hollow it out: everything inside becomes the room you walk around in
-cut(body, prism('cut inside', [(REAR + 0.06, 0), (ws_y(1.3, 0.06), 0), (ws_y(1.3, 0.06), 1.3), (ws_y(ROOFZ - 0.06, 0.06), ROOFZ - 0.06),
-                               (REAR + 0.06, ROOFZ - 0.06)], -1.19, 1.19, 'inside'))
-# back doorway
-cut(body, box('cut back doorway', -1.12, 1.12, REAR - 0.15, REAR + 0.12, -0.005, 2.2, 'trim'))
-# windshield, two halves with a pillar between
-for i, (x0, x1) in enumerate([(-1.15, -0.04), (0.04, 1.15)]):
-    cut(body, box('cut windshield %d' % i, x0, x1, 1.75, 2.3, 1.4, 2.2, 'trim'))
-# cab side windows (both sides), slanted at the front to follow the windshield
-CABWIN = [(1.0, 1.3), (ws_y(1.3, 0.09), 1.3), (ws_y(2.15, 0.09), 2.15), (1.0, 2.15)]
-cut(body, prism('cut cab windows', CABWIN, -1.45, 1.45, 'trim'))
-# one long rectangular window on the left side of the back
-WIN = (-2.35, -0.85, 1.3, 1.95)  # y from, y to, z from, z to
-cut(body, box('cut side window', -1.45, -1.0, WIN[0], WIN[1], WIN[2], WIN[3], 'trim'))
-# wheel arches
-ARCHES = (('front', 2.4), ('rear', -1.85))
-for name, y in ARCHES:
+    # hollow it out: everything inside becomes the room you walk around in
+    cut(body, prism('cut inside', [(REAR + 0.06, 0), (ws_y(1.3, 0.06), 0), (ws_y(1.3, 0.06), 1.3), (ws_y(ROOFZ - 0.06, 0.06), ROOFZ - 0.06),
+                                   (REAR + 0.06, ROOFZ - 0.06)], -1.19, 1.19, 'inside'))
+    # back doorway
+    cut(body, box('cut back doorway', -1.12, 1.12, REAR - 0.15, REAR + 0.12, -0.005, 2.2, 'trim'))
+    # windshield, two halves with a pillar between
+    for i, (x0, x1) in enumerate([(-1.15, -0.04), (0.04, 1.15)]):
+        cut(body, box('cut windshield %d' % i, x0, x1, 1.75, 2.3, 1.4, 2.2, 'trim'))
+    # cab side windows (both sides), slanted at the front to follow the windshield
+    CABWIN = [(1.0, 1.3), (ws_y(1.3, 0.09), 1.3), (ws_y(2.15, 0.09), 2.15), (1.0, 2.15)]
+    cut(body, prism('cut cab windows', CABWIN, -1.45, 1.45, 'trim'))
+    # one long rectangular window on the left side of the back
+    cut(body, box('cut side window', -1.45, -1.0, WIN[0], WIN[1], WIN[2], WIN[3], 'trim'))
+    # wheel arches
+    for name, y in ARCHES:
+        for sx in (-1, 1):
+            cut(body, cyl('cut arch %s %s' % (name, 'L' if sx < 0 else 'R'), 'x', (sx * 1.165, y, -0.12), 0.55, 0.57, 'trim'))
+
+    # glass
+    GL = [(ws_y(2.2, 0.035), 2.2), (ws_y(2.2, 0.025), 2.2), (ws_y(1.4, 0.025), 1.4), (ws_y(1.4, 0.035), 1.4)]
+    prism('windshield glass', GL, -1.15, 1.15, 'window')
     for sx in (-1, 1):
-        cut(body, cyl('cut arch %s %s' % (name, 'L' if sx < 0 else 'R'), 'x', (sx * 1.165, y, -0.12), 0.55, 0.57, 'trim'))
+        prism('cab window glass %s' % ('L' if sx < 0 else 'R'), CABWIN, sx * 1.215, sx * 1.225, 'window')
+    box('side window glass', -1.225, -1.215, WIN[0], WIN[1], WIN[2], WIN[3], 'window')
+    # rubber frame around the side window
+    for nm, (y0, y1, z0, z1) in {'top': (WIN[0] - 0.05, WIN[1] + 0.05, WIN[3], WIN[3] + 0.05), 'bottom': (WIN[0] - 0.05, WIN[1] + 0.05, WIN[2] - 0.05, WIN[2]),
+                                 'back': (WIN[0] - 0.05, WIN[0], WIN[2], WIN[3]), 'front': (WIN[1], WIN[1] + 0.05, WIN[2], WIN[3])}.items():
+        box('side window frame %s' % nm, -1.262, -1.25, y0, y1, z0, z1, 'trim')
+    # visor lip over the windshield
+    box('windshield visor', -1.2, 1.2, 2.05, 2.16, 2.3, 2.36, 'trim')
 
-# glass
-GL = [(ws_y(2.2, 0.035), 2.2), (ws_y(2.2, 0.025), 2.2), (ws_y(1.4, 0.025), 1.4), (ws_y(1.4, 0.035), 1.4)]
-prism('windshield glass', GL, -1.15, 1.15, 'window')
-for sx in (-1, 1):
-    prism('cab window glass %s' % ('L' if sx < 0 else 'R'), CABWIN, sx * 1.215, sx * 1.225, 'window')
-box('side window glass', -1.225, -1.215, WIN[0], WIN[1], WIN[2], WIN[3], 'window')
-# rubber frame around the side window
-for nm, (y0, y1, z0, z1) in {'top': (WIN[0] - 0.05, WIN[1] + 0.05, WIN[3], WIN[3] + 0.05), 'bottom': (WIN[0] - 0.05, WIN[1] + 0.05, WIN[2] - 0.05, WIN[2]),
-                             'back': (WIN[0] - 0.05, WIN[0], WIN[2], WIN[3]), 'front': (WIN[1], WIN[1] + 0.05, WIN[2], WIN[3])}.items():
-    box('side window frame %s' % nm, -1.262, -1.25, y0, y1, z0, z1, 'trim')
-# visor lip over the windshield
-box('windshield visor', -1.2, 1.2, 2.05, 2.16, 2.3, 2.36, 'trim')
+ARCHES = (('front', ARCH_F), ('rear', ARCH_R))
 
 # paint stripes and trim on the outside
 for sx in (-1, 1):
@@ -206,49 +280,63 @@ for sx in (-1, 1):
     x0, x1 = sorted((sx * 1.25, sx * 1.257))
     box('stripe %s' % s, x0, x1, REAR + 0.06, 2.85, 0.86, 0.98, 'stripe')
     box('pinstripe %s' % s, x0, x1, REAR + 0.06, 2.85, 0.78, 0.81, 'stripe')
-    box('cab door seam %s' % s, x0, x1, 0.93, 0.955, 0.05, 2.25, 'trim')
+    if not SHELL: box('cab door seam %s' % s, x0, x1, 0.93, 0.955, 0.05, 2.25, 'trim')
     # mirrors on long arms, like a delivery van
     ax0, ax1 = sorted((sx * 1.22, sx * 1.5))
-    box('mirror arm %s' % s, ax0, ax1, 2.0, 2.04, 1.62, 1.66, 'trim')
+    MY = 2.48 if SHELL else 2.0
+    box('mirror arm %s' % s, ax0, ax1, MY, MY + 0.04, 1.62, 1.66, 'trim')
     mx0, mx1 = sorted((sx * 1.46, sx * 1.53))
-    box('mirror %s' % s, mx0, mx1, 1.94, 2.06, 1.4, 1.9, 'trim')
+    box('mirror %s' % s, mx0, mx1, MY - 0.06, MY + 0.06, 1.4, 1.9, 'trim')
     # amber marker lights on the sides
     kx0, kx1 = sorted((sx * 1.25, sx * 1.265))
-    box('marker front %s' % s, kx0, kx1, 2.75, 2.88, 0.55, 0.62, 'marker')
+    box('marker front %s' % s, kx0, kx1, 2.75, 2.88, 0.35 if SHELL else 0.55, 0.42 if SHELL else 0.62, 'marker')
     box('marker rear %s' % s, kx0, kx1, REAR + 0.15, REAR + 0.3, 2.15, 2.22, 'marker')
     # tail lights in the corners beside the doorway
     tx0, tx1 = sorted((sx * 1.13, sx * 1.215))
     box('tail light %s' % s, tx0, tx1, REAR - 0.015, REAR + 0.01, 0.45, 1.15, 'TAIL LIGHTS')
     # rear wheel tubs inside (cover the wheel tops)
     ux0, ux1 = sorted((sx * 0.84, sx * 1.19))
-    box('wheel tub %s' % s, ux0, ux1, -1.85 - 0.6, -1.85 + 0.6, 0, 0.5, 'inside')
+    box('wheel tub %s' % s, ux0, ux1, ARCH_R - 0.6, ARCH_R + 0.6, 0, 0.5, 'inside')
 # roof marker lights along the visor
 for i in range(5):
     x = -0.5 + i * 0.25
-    box('roof marker %d' % i, x - 0.05, x + 0.05, 1.98, 2.06, ROOFZ - 0.02, ROOFZ + 0.05, 'marker')
+    RMY = 2.3 if SHELL else 1.98
+    box('roof marker %d' % i, x - 0.05, x + 0.05, RMY, RMY + 0.08, RI - 0.02, ROOFZ + 0.05, 'marker')
 
 # front end: grille, headlights, bumper
-box('grille', -0.55, 0.55, 3.06, 3.125, 0.3, 0.75, 'grille')
-for i, z in enumerate((0.4, 0.52, 0.64)):
-    box('grille bar %d' % i, -0.55, 0.55, 3.125, 3.135, z - 0.012, z + 0.012, 'chrome')
-for sx in (-1, 1):
-    s = 'L' if sx < 0 else 'R'
-    cyl('headlight rim %s' % s, 'y', (sx * 0.85, 3.115, 0.55), 0.165, 0.05, 'chrome')
-    cyl('headlight %s' % s, 'y', (sx * 0.85, 3.13, 0.55), 0.13, 0.04, 'LIGHT')
-box('front bumper', -1.3, 1.3, 3.05, 3.27, -0.08, 0.18, 'bumper')
+if SHELL:   # your nose: a flat face from the ground up to ~0.57 at y = NOSE, then the hood slopes back
+    NOSE = 3.25
+    box('grille', -0.5, 0.5, NOSE - 0.02, NOSE + 0.012, 0.16, 0.46, 'grille')
+    for i, z in enumerate((0.23, 0.31, 0.39)):
+        box('grille bar %d' % i, -0.5, 0.5, NOSE + 0.012, NOSE + 0.022, z - 0.012, z + 0.012, 'chrome')
+    for sx in (-1, 1):
+        s_ = 'L' if sx < 0 else 'R'
+        cyl('headlight rim %s' % s_, 'y', (sx * 0.82, NOSE + 0.01, 0.33), 0.14, 0.04, 'chrome')
+        cyl('headlight %s' % s_, 'y', (sx * 0.82, NOSE + 0.025, 0.33), 0.11, 0.03, 'LIGHT')
+    box('front bumper', -1.3, 1.3, NOSE - 0.03, NOSE + 0.18, -0.1, 0.1, 'bumper')
+else:
+    box('grille', -0.55, 0.55, 3.06, 3.125, 0.3, 0.75, 'grille')
+    for i, z in enumerate((0.4, 0.52, 0.64)):
+        box('grille bar %d' % i, -0.55, 0.55, 3.125, 3.135, z - 0.012, z + 0.012, 'chrome')
+    for sx in (-1, 1):
+        s = 'L' if sx < 0 else 'R'
+        cyl('headlight rim %s' % s, 'y', (sx * 0.85, 3.115, 0.55), 0.165, 0.05, 'chrome')
+        cyl('headlight %s' % s, 'y', (sx * 0.85, 3.13, 0.55), 0.13, 0.04, 'LIGHT')
+    box('front bumper', -1.3, 1.3, 3.05, 3.27, -0.08, 0.18, 'bumper')
 box('rear step bumper', -1.25, 1.25, REAR - 0.22, REAR - 0.07, -0.12, -0.01, 'bumper')
 
 # ladder on the right back corner, up and over the roof edge
 LY = (-2.98, -2.62)  # the two rails
+LX = 0.09 if SHELL else 0.0   # push it out past the roof lip
 for i, y in enumerate(LY):
-    box('ladder rail %d' % i, 1.29, 1.33, y - 0.02, y + 0.02, 0.35, ROOFZ + 0.3, 'ladder')
-    box('ladder hoop %d' % i, 1.0, 1.33, y - 0.02, y + 0.02, ROOFZ + 0.26, ROOFZ + 0.3, 'ladder')
+    box('ladder rail %d' % i, 1.29 + LX, 1.33 + LX, y - 0.02, y + 0.02, 0.35, ROOFZ + 0.3, 'ladder')
+    box('ladder hoop %d' % i, 1.0, 1.33 + LX, y - 0.02, y + 0.02, ROOFZ + 0.26, ROOFZ + 0.3, 'ladder')
     box('ladder hoop foot %d' % i, 1.0, 1.04, y - 0.02, y + 0.02, ROOFZ, ROOFZ + 0.28, 'ladder')
     for j, z in enumerate((0.6, 1.5, 2.3)):
-        box('ladder bracket %d %d' % (i, j), 1.25, 1.3, y - 0.015, y + 0.015, z - 0.015, z + 0.015, 'ladder')
+        box('ladder bracket %d %d' % (i, j), 1.25, 1.3 + LX, y - 0.015, y + 0.015, z - 0.015, z + 0.015, 'ladder')
 z = 0.5
 while z < ROOFZ + 0.2:
-    box('ladder rung %.2f' % z, 1.29, 1.33, LY[0], LY[1], z - 0.015, z + 0.015, 'ladder'); z += 0.3
+    box('ladder rung %.2f' % z, 1.29 + LX, 1.33 + LX, LY[0], LY[1], z - 0.015, z + 0.015, 'ladder'); z += 0.3
 
 # ---------------- rust ----------------
 def off_glass(sx, y, z, ry, rz):  # keep rust off the windows
@@ -262,8 +350,8 @@ for sx in (-1, 1):
     s = 'L' if sx < 0 else 'R'
     out = sx * 1.257  # just outside the stripes
     # along the bottom edge and above the wheel arches, where water sits
-    rust('rust rear arch %s' % s, 'x', out, -1.85 + RNG.uniform(-0.1, 0.1), 0.6, 0.75, 0.13, sx)
-    rust('rust front arch %s' % s, 'x', out, 2.4 + RNG.uniform(-0.1, 0.1), 0.58, 0.6, 0.11, sx)
+    rust('rust rear arch %s' % s, 'x', out, ARCH_R + RNG.uniform(-0.1, 0.1), 0.6, 0.75, 0.13, sx)
+    rust('rust front arch %s' % s, 'x', out, ARCH_F + RNG.uniform(-0.1, 0.1), 0.58, 0.6, 0.11, sx)
     rust('rust rear corner %s' % s, 'x', out, -2.85, 0.12, 0.22, 0.2, sx)
     rust('rust sill %s' % s, 'x', out, 0.25 + RNG.uniform(-0.3, 0.3), 0.04, 0.6, 0.09, sx)
     rust('rust cab corner %s' % s, 'x', out, 1.45, 0.08, 0.25, 0.11, sx)
@@ -276,7 +364,7 @@ for sx in (-1, 1):
         while not off_glass(sx, y, 2.1, 0.03, 0.25): y = RNG.uniform(-2.9, 0.8)
         plate('rust drip %s %d' % (s, k), 'x', sorted((out + sx * 0.004, out + sx * 0.007)), y, 2.12, 0.025, RNG.uniform(0.12, 0.25), 'rust', jag=0.2, n=8)
 # drips under the side window corners
-for k, y in enumerate((WIN[0] + 0.1, WIN[1] - 0.15)):
+for k, y in enumerate(() if SHELL else (WIN[0] + 0.1, WIN[1] - 0.15)):
     plate('rust window drip %d' % k, 'x', (-1.268, -1.265), y, WIN[2] - 0.25, 0.03, 0.22, 'rust', jag=0.2, n=8)
 # roof
 for k in range(6):
@@ -284,38 +372,47 @@ for k in range(6):
           RNG.uniform(0.1, 0.35), RNG.uniform(0.1, 0.4), 'rust' if k % 2 else 'rust dark')
 # front, under the headlights and around the bumper
 for sx in (-1, 1):
-    rust('rust nose %s' % ('L' if sx < 0 else 'R'), 'y', 3.11, sx * 0.85, 0.22, 0.25, 0.1)
+    rust('rust nose %s' % ('L' if sx < 0 else 'R'), 'y', 3.26 if SHELL else 3.11, sx * 0.85, 0.12 if SHELL else 0.22, 0.25, 0.08 if SHELL else 0.1)
 # back corners beside the doors
 for sx in (-1, 1):
     plate('rust back corner %s' % ('L' if sx < 0 else 'R'), 'y', (REAR - 0.014, REAR - 0.01), sx * 1.18, 0.2, 0.05, 0.18, 'rust')
 
 # ---------------- back doors ----------------
-for sx in (-1, 1):
-    s = 'L' if sx < 0 else 'R'
-    x0, x1 = sorted((sx * 1.115, sx * 0.006))
-    d = box('door %s' % s, x0, x1, REAR - 0.06, REAR, 0.0, 2.14, 'vehicle body')
-    wx0, wx1 = sorted((sx * 0.95, sx * 0.25))
-    cut(d, box('cut door %s window' % s, wx0, wx1, REAR - 0.3, REAR + 0.2, 1.2, 1.9, 'trim'))
-    box('door %s glass' % s, wx0, wx1, REAR - 0.035, REAR - 0.025, 1.2, 1.9, 'window')
-    box('door %s stripe' % s, x0, x1, REAR - 0.067, REAR - 0.06, 0.86, 0.98, 'stripe')
-    box('door %s pinstripe' % s, x0, x1, REAR - 0.067, REAR - 0.06, 0.78, 0.81, 'stripe')
-    if sx > 0:
-        box('door R handle', 0.08, 0.26, REAR - 0.09, REAR - 0.06, 1.05, 1.09, 'chrome')
-    # rust along the bottom of each door and a spot under the window
-    plate('door %s rust' % s, 'y', (REAR - 0.075, REAR - 0.071), sx * 0.55, 0.15, 0.4, 0.12, 'rust')
-    plate('door %s rust pit' % s, 'y', (REAR - 0.078, REAR - 0.075), sx * 0.5, 0.13, 0.2, 0.06, 'rust dark', jag=0.6)
-    plate('door %s rust spot' % s, 'y', (REAR - 0.075, REAR - 0.071), sx * 0.75, 1.1, 0.08, 0.06, 'rust')
+if SHELL:   # your doors, with the teal stripe carried over and some rust along the bottom
+    for nm, x0, x1 in SHELL_DOORS:
+        sx = -1 if nm.endswith('L') else 1; c = (x0 + x1) / 2
+        box(nm + ' stripe', x0 + 0.02, x1 - 0.02, REAR - 0.044, REAR - 0.036, 0.86, 0.98, 'stripe')
+        box(nm + ' pinstripe', x0 + 0.02, x1 - 0.02, REAR - 0.044, REAR - 0.036, 0.78, 0.81, 'stripe')
+        plate(nm + ' rust', 'y', (REAR - 0.05, REAR - 0.046), c, 0.2, 0.3, 0.1, 'rust')
+        plate(nm + ' rust pit', 'y', (REAR - 0.054, REAR - 0.05), c - sx * 0.05, 0.18, 0.15, 0.05, 'rust dark', jag=0.6)
+        plate(nm + ' rust spot', 'y', (REAR - 0.05, REAR - 0.046), c + sx * 0.2, 1.15, 0.07, 0.05, 'rust')
+else:
+    for sx in (-1, 1):
+        s = 'L' if sx < 0 else 'R'
+        x0, x1 = sorted((sx * 1.115, sx * 0.006))
+        d = box('door %s' % s, x0, x1, REAR - 0.06, REAR, 0.0, 2.14, 'vehicle body')
+        wx0, wx1 = sorted((sx * 0.95, sx * 0.25))
+        cut(d, box('cut door %s window' % s, wx0, wx1, REAR - 0.3, REAR + 0.2, 1.2, 1.9, 'trim'))
+        box('door %s glass' % s, wx0, wx1, REAR - 0.035, REAR - 0.025, 1.2, 1.9, 'window')
+        box('door %s stripe' % s, x0, x1, REAR - 0.067, REAR - 0.06, 0.86, 0.98, 'stripe')
+        box('door %s pinstripe' % s, x0, x1, REAR - 0.067, REAR - 0.06, 0.78, 0.81, 'stripe')
+        if sx > 0:
+            box('door R handle', 0.08, 0.26, REAR - 0.09, REAR - 0.06, 1.05, 1.09, 'chrome')
+        # rust along the bottom of each door and a spot under the window
+        plate('door %s rust' % s, 'y', (REAR - 0.075, REAR - 0.071), sx * 0.55, 0.15, 0.4, 0.12, 'rust')
+        plate('door %s rust pit' % s, 'y', (REAR - 0.078, REAR - 0.075), sx * 0.5, 0.13, 0.2, 0.06, 'rust dark', jag=0.6)
+        plate('door %s rust spot' % s, 'y', (REAR - 0.075, REAR - 0.071), sx * 0.75, 1.1, 0.08, 0.06, 'rust')
 
 # ---------------- inside ----------------
-DASH_BACK = ws_y(1.3, 0.06) - 0.42
-box('dashboard', -1.19, 1.19, DASH_BACK, ws_y(1.3, 0.06), 0, 0.95, 'dashboard')
+DASH_BACK = 1.78 if SHELL else ws_y(1.3, 0.06) - 0.42
+box('dashboard', -1.19, 1.19, DASH_BACK, 2.2 if SHELL else ws_y(1.3, 0.06), 0, 0.95, 'dashboard')
 g0, g1 = DASH_BACK + 0.07, DASH_BACK + 0.35
 prism('gauge pod', [(g0, 0.95), (g1, 0.95), (g1, 1.1), (g0, 0.97)], -1.05, -0.35, 'dashboard')
 prism('dashboard computer', [(g0, 0.975), (g1, 1.105), (g1, 1.125), (g0, 0.995)], -1.03, -0.37, 'dashboard computer')
 box('counter', 0.62, 1.19, REAR + 0.1, 0.5, 0, 0.8, 'table')
 box('cork board', -1.19, -1.16, -0.55, 0.45, 0.95, 1.85, 'cork board')
 for i, (y0, y1) in enumerate(((-0.4, 0.4), (-2.3, -1.5))):
-    box('ceiling light %d' % i, -0.3, 0.3, y0, y1, ROOFZ - 0.085, ROOFZ - 0.065, 'LIGHT')
+    box('ceiling light %d' % i, -0.3, 0.3, y0, y1, RI - 0.085, RI - 0.065, 'LIGHT')
 
 # ---------------- extra details ----------------
 # riveted panel seams on the cargo sides
@@ -323,10 +420,10 @@ for sx in (-1, 1):
     s = 'L' if sx < 0 else 'R'
     x0, x1 = sorted((sx * 1.25, sx * 1.256))
     for y in (-2.62, -0.62):
-        box('panel seam %s %.1f' % (s, y), x0, x1, y - 0.008, y + 0.008, 0.02, ROOFZ - 0.06, 'trim')
+        box('panel seam %s %.1f' % (s, y), x0, x1, y - 0.008, y + 0.008, 0.02, RI - 0.06, 'trim')
         rx0, rx1 = sorted((sx * 1.25, sx * 1.262))
         z = 0.12
-        while z < ROOFZ - 0.1:
+        while z < RI - 0.1:
             if not (0.76 < z < 1.0):  # not on the stripes
                 box('rivet %s %.1f %.2f' % (s, y, z), rx0, rx1, y - 0.06, y - 0.035, z - 0.012, z + 0.012, 'chrome')
                 box('rivet %s %.1f %.2f b' % (s, y, z), rx0, rx1, y + 0.035, y + 0.06, z - 0.012, z + 0.012, 'chrome')
@@ -336,10 +433,11 @@ for sx in (-1, 1):
     box('roof rail %s' % ('L' if sx < 0 else 'R'), *sorted((sx * 1.16, sx * 1.22)), REAR + 0.1, 1.95, ROOFZ, ROOFZ + 0.035, 'trim')
 # windshield wipers, parked at the bottom
 for sx in (-1, 1):
-    box('wiper %s' % ('L' if sx < 0 else 'R'), sx * 0.55 - 0.42, sx * 0.55 + 0.42, ws_y(1.45) + 0.012, ws_y(1.45) + 0.03, 1.44, 1.46, 'trim')
+    WZ = 1.02 if SHELL else 1.45
+    box('wiper %s' % ('L' if sx < 0 else 'R'), sx * 0.55 - 0.42, sx * 0.55 + 0.42, ws_y(WZ) + 0.012, ws_y(WZ) + 0.03, WZ - 0.01, WZ + 0.01, 'trim')
 # amber turn signals beside the headlights
 for sx in (-1, 1):
-    box('turn signal %s' % ('L' if sx < 0 else 'R'), *sorted((sx * 1.05, sx * 1.2)), 3.1, 3.135, 0.5, 0.62, 'marker')
+    box('turn signal %s' % ('L' if sx < 0 else 'R'), *sorted((sx * 1.05, sx * 1.2)), *((3.24, 3.27, 0.28, 0.38) if SHELL else (3.1, 3.135, 0.5, 0.62)), 'marker')
 # radio antenna (for listening to static), roof vent, fuel cap, mud flaps
 cyl('antenna base', 'z', (1.0, 1.6, ROOFZ + 0.02), 0.04, 0.05, 'trim', segs=10)
 cyl('antenna', 'z', (1.0, 1.6, ROOFZ + 0.42), 0.008, 0.8, 'chrome', segs=6)
@@ -347,7 +445,7 @@ box('roof vent', -0.35, 0.35, -2.55, -2.0, ROOFZ, ROOFZ + 0.1, 'trim')
 box('roof vent lid', -0.38, 0.38, -2.58, -1.97, ROOFZ + 0.1, ROOFZ + 0.13, 'bumper')
 cyl('fuel cap', 'x', (1.255, -0.35, 0.55), 0.08, 0.03, 'chrome', segs=14)
 for sx in (-1, 1):
-    box('mud flap %s' % ('L' if sx < 0 else 'R'), *sorted((sx * 0.95, sx * 1.22)), -1.85 - 0.6, -1.85 - 0.58, -0.38, 0.0, 'trim')
+    box('mud flap %s' % ('L' if sx < 0 else 'R'), *sorted((sx * 0.95, sx * 1.22)), ARCH_R - 0.6, ARCH_R - 0.58, -0.38, 0.0, 'trim')
 
 # ---------------- more inside ----------------
 # a shelf over the side window, loaded with evidence boxes
@@ -369,12 +467,12 @@ box('wall panel L back', -1.19, -1.184, REAR + 0.06, -2.43, 0.0, 0.95, 'wall pan
 for y in (-0.6, -0.25, 0.1, 0.45, 0.8):
     box('panel groove %.2f' % y, -1.185, -1.182, y - 0.006, y + 0.006, 0.0, 0.95, 'trim')
 box('wall panel trim L', -1.19, -1.175, REAR + 0.06, 0.95, 0.95, 0.98, 'shelf')
-box('ceiling liner', -1.185, 1.185, REAR + 0.06, ws_y(ROOFZ - 0.06, 0.06) - 0.02, ROOFZ - 0.075, ROOFZ - 0.069, 'headliner')
+box('ceiling liner', -1.185, 1.185, REAR + 0.06, ws_y(RI - 0.06, 0.06) - 0.02, RI - 0.075, RI - 0.069, 'headliner')
 for y in (-2.6, -1.9, -1.1, -0.45, 0.6, 1.3):
-    box('ceiling rib %.1f' % y, -1.185, 1.185, y - 0.02, y + 0.02, ROOFZ - 0.095, ROOFZ - 0.075, 'shelf')
+    box('ceiling rib %.1f' % y, -1.185, 1.185, y - 0.02, y + 0.02, RI - 0.095, RI - 0.075, 'shelf')
 # a string of garlic by the back doors (it IS called Van Helsing)
 gy = REAR + 0.25
-pts = [(-1.05 + i * 0.21, ROOFZ - 0.1 - 0.16 * math.sin(math.pi * i / 10)) for i in range(11)]
+pts = [(-1.05 + i * 0.21, RI - 0.1 - 0.16 * math.sin(math.pi * i / 10)) for i in range(11)]
 for i in range(10):
     (x0, z0), (x1, z1) = pts[i], pts[i + 1]
     box('garlic rope %d' % i, min(x0, x1), max(x0, x1) + 0.01, gy - 0.006, gy + 0.006, min(z0, z1) - 0.006, max(z0, z1) + 0.006, 'rope')

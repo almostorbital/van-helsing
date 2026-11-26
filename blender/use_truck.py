@@ -16,15 +16,22 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'models', '
 bpy.ops.wm.open_mainfile(filepath=SRC)
 dg = bpy.context.evaluated_depsgraph_get()
 
+NORMALS = {}   # id(point) -> smooth-shading normal, for parts shaded smooth in Blender
+
 def triangles(obj):
     """World-space triangles of an object with its modifiers (cut-outs, bevels) applied: [(material, (p0, p1, p2)), ...]"""
     ev = obj.evaluated_get(dg); me = ev.to_mesh()
     names = [m.name if m else 'none' for m in me.materials] or ['none']
-    bm = bmesh.new(); bm.from_mesh(me); ev.to_mesh_clear()
-    bm.transform(obj.matrix_world)
-    bmesh.ops.triangulate(bm, faces=bm.faces[:])
-    out = [(names[min(f.material_index, len(names) - 1)], tuple(v.co.copy() for v in f.verts)) for f in bm.faces]
-    bm.free(); return out
+    mw = obj.matrix_world; nm = mw.to_3x3().inverted().transposed()
+    me.calc_loop_triangles()
+    cn = me.corner_normals
+    out = []
+    for lt in me.loop_triangles:
+        ps = tuple(mw @ me.vertices[i].co for i in lt.vertices)
+        if lt.use_smooth:
+            for p, li in zip(ps, lt.loops): NORMALS[id(p)] = (nm @ cn[li].vector).normalized()
+        out.append((names[min(lt.material_index, len(names) - 1)], ps))
+    ev.to_mesh_clear(); return out
 
 def loose_pieces(tris):
     """Split triangles into connected pieces (sharing vertex positions)."""
@@ -66,12 +73,19 @@ front = max(p.y for p in pts(body))
 rear = max(p.y for d in doors for p in pts(d)) if named_doors else min(p.y for p in shell)
 mid = (rear + front) / 2
 
-def pack(tris, ox, oy):
+def pack(tris, ox, oy, normals=None):
     out = {}
+    smooth = {m for m, ps in tris if any(id(p) in NORMALS for p in ps)}
     for m, ps in tris:
         arr = out.setdefault(m, [])
         for p in ps:  # Blender (x, y, z) -> game (x, z, -y): game forward is -Z, up is +Y
             arr += [round(p.x - ox, 3), round(p.z - floor, 3), round(-(p.y - oy), 3)]
+        if normals is not None and m in smooth:   # smooth shading: one normal per corner
+            n = normals.setdefault(m, [])
+            if len(n) < len(arr) - 9: n += [0] * (len(arr) - 9 - len(n))   # (never happens: smooth parts are packed in order)
+            for p in ps:
+                v = NORMALS.get(id(p)) or (ps[1] - ps[0]).cross(ps[2] - ps[0]).normalized()
+                n += [round(v.x, 2), round(v.z, 2), round(-v.y, 2)]
     return out
 
 def srgb(c):
@@ -83,13 +97,15 @@ for m in bpy.data.materials:
     col = bsdf.inputs['Base Color'].default_value if bsdf else m.diffuse_color
     mats[m.name] = '#%02x%02x%02x' % tuple(srgb(col[i]) for i in range(3))
 
-data = {'materials': mats, 'body': pack(body, 0, mid), 'doors': []}
+data = {'materials': mats, 'normals': {}, 'doors': []}
+data['body'] = pack(body, 0, mid, data['normals'])
 for d in doors:
     dp = pts(d)
     side = -1 if sum(p.x for p in dp) < 0 else 1
     hx = min(p.x for p in dp) if side < 0 else max(p.x for p in dp)   # hinge on the outer edge
     fy = max(p.y for p in dp)                                          # the face that meets the body
-    data['doors'].append({'side': side, 'hinge': round(hx, 3), 'z': round(-(fy - mid), 3), 'tris': pack(d, hx, fy)})
+    dn = {}
+    data['doors'].append({'side': side, 'hinge': round(hx, 3), 'z': round(-(fy - mid), 3), 'tris': pack(d, hx, fy, dn), 'normals': dn})
 data['doors'].sort(key=lambda d: d['side'])
 # walk-through doorways in the sides: cutters named "cut side doorway ..." (the game lets you walk through these)
 data['openings'] = []
@@ -98,8 +114,13 @@ for o in bpy.context.scene.objects:
         cs = [o.matrix_world @ v.co for v in o.data.vertices]
         ys = [-(c.y - mid) for c in cs]
         data['openings'].append({'x0': round(min(c.x for c in cs), 3), 'x1': round(max(c.x for c in cs), 3), 'z0': round(min(ys), 3), 'z1': round(max(ys), 3)})
-data['size'] = {'halfWidth': round(max(abs(p.x) for p in shell), 3), 'height': round(max(p.z for p in shell) - floor, 3),
+top = max(p.z for p in shell)
+walls_ = [p for p in shell if p.z < top - 0.35] or shell
+data['size'] = {'halfWidth': round(max(abs(p.x) for p in walls_), 3), 'height': round(max(p.z for p in shell) - floor, 3),
                 'front': round(-(front - mid), 3), 'rear': round(-(rear - mid), 3)}
+# wheel arches found by make_truck.py (game z)
+sc = bpy.context.scene
+if 'arch_front' in sc: data['arches'] = {'f': round(-(sc['arch_front'] - mid), 3), 'r': round(-(sc['arch_rear'] - mid), 3)}
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 with open(OUT, 'w') as fh:
     fh.write('// Made by blender/use_truck.py from "%s". Run that script again after editing the truck.\n' % os.path.basename(SRC))

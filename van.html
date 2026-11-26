@@ -635,14 +635,15 @@ function truckMat(name) {
 const headMat = new THREE.MeshBasicMaterial({ color:0xfff2c0, side:THREE.DoubleSide });
 const domeMat = new THREE.MeshBasicMaterial({ color:0xffe2b0, side:THREE.DoubleSide });
 const tailMat = new THREE.MeshBasicMaterial({ color:0x8a1a12, side:THREE.DoubleSide });
-function addTris(g, arr, mat, name) {
+function addTris(g, arr, mat, name, norms) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-  geo.computeVertexNormals();
+  if (norms && norms.length === arr.length) geo.setAttribute('normal', new THREE.Float32BufferAttribute(norms, 3)); // smooth-shaded in Blender
+  else geo.computeVertexNormals();
   const m = new THREE.Mesh(geo, mat); if (name === 'window') m.renderOrder = 2; g.add(m);
   return m;
 }
-function truckMesh(tris, parent, isDoor = false) {
+function truckMesh(tris, parent, isDoor = false, norms = {}) {
   const g = new THREE.Group(); g.scale.setScalar(S); parent.add(g);
   for (const [name, arr] of Object.entries(tris)) {
     const key = name.toUpperCase();
@@ -653,7 +654,7 @@ function truckMesh(tris, parent, isDoor = false) {
       if (ceil.length) addTris(g, ceil, domeMat);
     } else if (key.startsWith('TAIL')) { // nudge them onto the outside of the door so they show
       const t = addTris(g, arr, tailMat); if (isDoor) t.position.z = 0.05;
-    } else addTris(g, arr, truckMat(name), name);
+    } else addTris(g, arr, truckMat(name), name, norms[name]);
   }
   return g;
 }
@@ -681,7 +682,7 @@ function partBox(name) {
   }
   return b;
 }
-{ const b = truckMesh(TM.body, VAN); b.position.y = FLOOR_Y; }
+{ const b = truckMesh(TM.body, VAN, false, TM.normals || {}); b.position.y = FLOOR_Y; }
 const DASHB = partBox('dashboard'), TABLE = partBox('table'), CORK = partBox('cork board'), SCREEN = partBox('dashboard computer');
 const DASH = DASHB ? DASHB.z1 : FRONT + 1.8;   // back face of the dashboard
 const SEAT_Z = DASH + 0.62;                    // middle of the seat cushions
@@ -951,7 +952,7 @@ for (let i = 0, z = DASH + 0.4; z < REAR - 0.15; i++, z += 0.38) for (const sx o
 const rearDoors = [];
 for (const D of TM.doors.slice().sort((a, b) => a.side - b.side)) {
   const pivot = new THREE.Group(); pivot.position.set(D.hinge*S, FLOOR_Y, D.z !== undefined ? D.z*S : REAR); VAN.add(pivot);
-  truckMesh(D.tris, pivot, true);
+  truckMesh(D.tris, pivot, true, D.normals || {});
   const dir = -D.side; // the panel extends toward the middle
   if (!Object.keys(D.tris).some(n => n.toUpperCase().startsWith('TAIL'))) box(0.18, 0.3, 0.03, tailMat, dir*0.14, 0.7, 0.095, pivot);
   rearDoors.push({ pivot, side: D.side, m: 0, mv: 0 }); // m = how far open (radians), mv = swing speed
@@ -974,7 +975,8 @@ const ARCH = {};
   for (let i = 0; i < vb.length; i += 3) if (vb[i] > 1.2 && vb[i+1] > 0.25 && vb[i+1] < 0.45) {
     const z = vb[i+2]; if (z < 0) { f0 = Math.min(f0, z); f1 = Math.max(f1, z); } else { r0 = Math.min(r0, z); r1 = Math.max(r1, z); }
   }
-  const FZ = f0 < f1 ? (f0 + f1)/2*S : FRONT + 1.1, RZ = r0 < r1 ? (r0 + r1)/2*S : REAR - 1.5;
+  let FZ = f0 < f1 ? (f0 + f1)/2*S : FRONT + 1.1, RZ = r0 < r1 ? (r0 + r1)/2*S : REAR - 1.5;
+  if (TM.arches) { FZ = TM.arches.f*S; RZ = TM.arches.r*S; }   // found by make_truck.py
   ARCH.f = FZ; ARCH.r = RZ;
   for (const [x, z, front] of [[-HW + 0.2, FZ, true], [HW - 0.2, FZ, true], [-HW + 0.2, RZ, false], [HW - 0.2, RZ, false]]) {
     const steerG = new THREE.Group(); steerG.position.set(x, R, z); ROOT.add(steerG);
