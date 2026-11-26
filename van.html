@@ -986,33 +986,7 @@ const ARCH = {};
     wheels.push({ steerG, spin, front });
   }
 }
-// exterior details: sign, headlights, roof rack, periscope
-const sign = canvasTex(512, 128, (g,w,h) => {
-  g.fillStyle = '#4f7d7a'; g.fillRect(0,0,w,h); g.fillStyle = '#e9dfc4'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = "64px 'Special Elite', Georgia, serif"; g.fillText('VAN HELSING', w/2, 52);
-  g.font = "22px 'Special Elite', Georgia, serif"; g.fillText('PARANORMAL PHOTOGRAPHY · EST. LAST TUESDAY', w/2, 102);
-});
-{
-  // the signs sit low on each side, between the wheel arches
-  for (const side of [-1, 1]) {
-    // the space between the wheel arches, minus any doorway on this side
-    let a = ARCH.f + 0.75, b = ARCH.r - 0.75;
-    for (const o of OPENINGS) if (Math.sign(o.x0 + o.x1) === side && o.z1 > a && o.z0 < b) {
-      if (o.z0 - a > b - o.z1) b = o.z0 - 0.1; else a = o.z1 + 0.1;
-    }
-    const sw = Math.min(2.6, b - a);
-    const s = new THREE.Mesh(new THREE.PlaneGeometry(sw, sw/4), lam(0xffffff, { map:sign.tex }));
-    // above your navy lower panel if the van has one
-    s.position.set(side*(HW + 0.03), (TM.body.panel ? FLOOR_Y + 1.75 : FLOOR_Y + 0.5), (a + b)/2); s.rotation.y = side*Math.PI/2; VAN.add(s);
-  }
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => {
-    const g = sign.ctx, w = 512, h = 128;
-    g.fillStyle = '#4f7d7a'; g.fillRect(0,0,w,h); g.fillStyle = '#e9dfc4'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = "64px 'Special Elite', Georgia, serif"; g.fillText('VAN HELSING', w/2, 52);
-    g.font = "22px 'Special Elite', Georgia, serif"; g.fillText('PARANORMAL PHOTOGRAPHY · EST. LAST TUESDAY', w/2, 102);
-    sign.tex.needsUpdate = true;
-  });
-}
+// exterior details: headlights, roof rack, periscope (the logo is painted on further down)
 const headLights = [];
 for (const h of LIGHTS.heads.length ? LIGHTS.heads : [{ x:-0.8, y:FLOOR_Y + 0.42 }, { x:0.8, y:FLOOR_Y + 0.42 }]) {
   const sx = h.x;
@@ -1032,6 +1006,212 @@ const LADB = partBox('ladder');
 const LAD = LADB ? { side: Math.sign(LADB.x0 + LADB.x1), z: (LADB.z0 + LADB.z1)/2 } : null;
 let ROOF_FRONT = FRONT + 1.5;
 { const a = TM.body['vehicle body']; let m = 1e9; for (let i = 0; i < a.length; i += 3) if (a[i+1] > TM.size.height - 0.02) m = Math.min(m, a[i+2]); if (m < 1e8) ROOF_FRONT = m*S; }
+
+/* ---------------- paint job: the VAN HELSING logo, road grime and rust, painted right onto the panels ----------------
+   Everything here is drawn on canvases that lie flat on the van's skin, so it soaks into the paint instead of sitting on top. */
+const VANPAINT = (() => {
+  const PX = (window.matchMedia && matchMedia('(pointer: coarse)').matches) ? 200 : 330;   // texture pixels per metre
+  const redraws = [];
+  function decal(w, h, parent, pos, rot, draw) {
+    const cw = Math.max(16, Math.round(w*PX)), ch = Math.max(16, Math.round(h*PX));
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    const g = c.getContext('2d'), tex = new THREE.CanvasTexture(c); tex.anisotropy = 4;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map:tex, transparent:true, depthWrite:false,
+      polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-4 }));
+    m.position.set(pos[0], pos[1], pos[2]); m.rotation.set(rot[0], rot[1], 0, 'YXZ'); m.renderOrder = 1; parent.add(m);
+    const redraw = () => { g.clearRect(0, 0, cw, ch); draw(g, cw, ch, PX); tex.needsUpdate = true; };
+    redraw(); redraws.push(redraw);
+    return m;
+  }
+  // a lumpy, hand-made outline
+  function blob(g, x, y, rx, ry, R, k = 0.35) {
+    const n = 20, p = [R()*6.3, R()*6.3, R()*6.3];
+    g.beginPath();
+    for (let i = 0; i < n; i++) {
+      const a = i/n*Math.PI*2, f = 1 + k*(0.5*Math.sin(a*2 + p[0]) + 0.3*Math.sin(a*3 + p[1]) + 0.2*Math.sin(a*5 + p[2])) + (R() - 0.5)*k*0.5;
+      const px = x + Math.cos(a)*rx*f, py = y + Math.sin(a)*ry*f; i ? g.lineTo(px, py) : g.moveTo(px, py);
+    }
+    g.closePath();
+  }
+  // a rust patch: bubbled paint around it, mottled orange-brown scale, dark pits, flakes of paint lifting, and rust running down
+  function rust(g, x, y, rx, ry, R, drip = true) {
+    g.fillStyle = 'rgba(125,80,45,0.16)'; blob(g, x, y, rx*1.6, ry*1.6, R, 0.45); g.fill();
+    g.fillStyle = 'rgba(115,60,28,0.32)'; blob(g, x, y, rx*1.18, ry*1.18, R, 0.5); g.fill();
+    g.save(); blob(g, x, y, rx, ry, R, 0.55); g.clip();
+    g.fillStyle = '#74371a'; g.fillRect(x - rx*2, y - ry*2, rx*4, ry*4);
+    const cols = ['#5a2610', '#9a4a1c', '#b8612a', '#3a1808', '#c9772f', '#6e3214', '#8a5a3a'];
+    const dots = Math.min(1400, rx*ry*0.35 + 40), big = Math.max(1.5, Math.min(rx, ry)*0.09);
+    for (let i = 0; i < dots; i++) {
+      g.globalAlpha = 0.3 + R()*0.65; g.fillStyle = cols[(R()*cols.length) | 0];
+      g.beginPath(); g.arc(x + (R()*2 - 1)*rx*1.2, y + (R()*2 - 1)*ry*1.2, 0.6 + R()*big, 0, 6.3); g.fill();
+    }
+    g.globalAlpha = 0.75; g.fillStyle = '#241006';
+    for (let i = 0; i < 2 + R()*4; i++) { blob(g, x + (R() - 0.5)*rx, y + (R() - 0.5)*ry, rx*(0.06 + R()*0.14), ry*(0.06 + R()*0.14), R, 0.7); g.fill(); }
+    g.restore(); g.globalAlpha = 1;
+    g.fillStyle = 'rgba(238,228,204,0.5)';
+    for (let i = 0; i < 6 + rx*0.15; i++) { const a = R()*6.3, d = 0.85 + R()*0.35; g.fillRect(x + Math.cos(a)*rx*d, y + Math.sin(a)*ry*d, 1 + R()*3, 1 + R()*2); }
+    if (drip) for (let i = 0, n = 1 + (R()*3 | 0); i < n; i++) {
+      const sx = x + (R()*2 - 1)*rx*0.6, sy = y + ry*0.5, len = ry*(1.2 + R()*3.5), wd = 1 + R()*Math.max(1.5, rx*0.07);
+      const gr = g.createLinearGradient(0, sy, 0, sy + len); gr.addColorStop(0, 'rgba(135,62,24,0.6)'); gr.addColorStop(1, 'rgba(135,62,24,0)');
+      g.fillStyle = gr; g.beginPath(); g.moveTo(sx - wd, sy); g.lineTo(sx + wd, sy); g.lineTo(sx + wd*0.35, sy + len); g.lineTo(sx - wd*0.35, sy + len); g.fill();
+    }
+  }
+  // road dirt along the bottom, mud speckles, and blotchy faded patches all over
+  function grime(g, w, h, R, bottom = 0.35, amt = 1) {
+    const gr = g.createLinearGradient(0, h, 0, h*(1 - bottom));
+    gr.addColorStop(0, `rgba(42,30,19,${0.55*amt})`); gr.addColorStop(1, 'rgba(42,30,19,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < w*0.5*amt; i++) {
+      const y = h - Math.pow(R(), 2.2)*h*bottom*1.3;
+      g.fillStyle = `rgba(${48 + R()*30 | 0},${34 + R()*20 | 0},${20 + R()*10 | 0},${0.12 + R()*0.35})`;
+      g.beginPath(); g.arc(R()*w, y, 0.6 + R()*2.2, 0, 6.3); g.fill();
+    }
+    for (let i = 0; i < 6 + w*h/40000; i++) {
+      const x = R()*w, y = R()*h, rr = PX*(0.08 + R()*0.3), rg = g.createRadialGradient(x, y, 0, x, y, rr);
+      rg.addColorStop(0, `rgba(70,58,40,${0.06 + R()*0.07})`); rg.addColorStop(1, 'rgba(70,58,40,0)');
+      g.fillStyle = rg; g.fillRect(x - rr, y - rr, rr*2, rr*2);
+    }
+  }
+  function streaks(g, w, h, R, n, from = 0) {   // dirty rain running down from the roof
+    for (let i = 0; i < n; i++) {
+      const x = R()*w, len = h*(0.12 + R()*0.5), wd = 1 + R()*5;
+      const gr = g.createLinearGradient(0, from, 0, from + len);
+      gr.addColorStop(0, `rgba(38,33,26,${0.1 + R()*0.18})`); gr.addColorStop(1, 'rgba(38,33,26,0)');
+      g.fillStyle = gr; g.fillRect(x, from, wd, len);
+    }
+  }
+  function bat(c, x, y, s, col) {
+    c.save(); c.translate(x, y); c.scale(s/100, s/100); c.fillStyle = col;
+    c.beginPath(); c.moveTo(0, -6); c.lineTo(7, -15); c.lineTo(9, -5);
+    c.quadraticCurveTo(40, -32, 96, -12); c.quadraticCurveTo(82, -2, 76, 12); c.quadraticCurveTo(66, 1, 55, 9); c.quadraticCurveTo(45, 1, 35, 14);
+    c.quadraticCurveTo(24, 3, 11, 15); c.lineTo(0, 24); c.lineTo(-11, 15); c.quadraticCurveTo(-24, 3, -35, 14); c.quadraticCurveTo(-45, 1, -55, 9);
+    c.quadraticCurveTo(-66, 1, -76, 12); c.quadraticCurveTo(-82, -2, -96, -12); c.quadraticCurveTo(-40, -32, -9, -5); c.lineTo(-7, -15); c.closePath(); c.fill();
+    c.restore();
+  }
+  // the logo, the way a sign painter would have done it in 1978 — and the way it looks after 40 winters
+  function logo(g, cx, cy, W, R) {
+    const H = Math.ceil(W*0.4), L = document.createElement('canvas'); L.width = Math.ceil(W); L.height = H;
+    const c = L.getContext('2d'), F = "'Special Elite', Georgia, serif";
+    c.textAlign = 'center'; c.lineJoin = 'round';
+    let fs = W*0.16; c.font = `${fs}px ${F}`;
+    while (c.measureText('VAN HELSING').width > W*0.9) { fs *= 0.96; c.font = `${fs}px ${F}`; }
+    const by = H*0.56;
+    bat(c, W/2, by - fs*0.98, fs*0.62, '#2b1c1a');
+    c.fillStyle = '#5c1c15'; c.fillText('VAN HELSING', W/2 + fs*0.07, by + fs*0.07);          // drop shade
+    c.strokeStyle = '#efe5c8'; c.lineWidth = fs*0.1; c.strokeText('VAN HELSING', W/2, by);    // cream keyline
+    c.fillStyle = '#2d5c57'; c.fillText('VAN HELSING', W/2, by);                               // teal letters
+    c.fillStyle = '#5c1c15'; c.fillRect(W*0.1, by + fs*0.2, W*0.8, fs*0.045);
+    c.font = `${fs*0.27}px ${F}`; c.fillStyle = '#33261f';
+    c.fillText('PARANORMAL PHOTOGRAPHY · EST. LAST TUESDAY', W/2, by + fs*0.58);
+    c.font = `${fs*0.2}px ${F}`; c.fillText('NO JOB TOO CREEPY · ASK ABOUT GARY', W/2, by + fs*0.88);
+    // weathering: chips of paint gone, scratches, and the whole thing a bit sun-faded
+    c.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 420; i++) { c.fillStyle = `rgba(0,0,0,${0.35 + R()*0.65})`; blob(c, R()*W, R()*H, 0.8 + R()*fs*0.05, 0.8 + R()*fs*0.035, R, 0.7); c.fill(); }
+    for (let i = 0; i < 45; i++) {
+      const x = R()*W, y = R()*H; c.strokeStyle = `rgba(0,0,0,${0.4 + R()*0.5})`; c.lineWidth = 0.5 + R()*1.6;
+      c.beginPath(); c.moveTo(x, y); c.lineTo(x + (R() - 0.5)*fs*1.5, y + (R() - 0.5)*fs*0.35); c.stroke();
+    }
+    const fade = c.createLinearGradient(0, 0, W, 0);
+    fade.addColorStop(0, 'rgba(0,0,0,0.05)'); fade.addColorStop(0.5, 'rgba(0,0,0,0.18)'); fade.addColorStop(1, 'rgba(0,0,0,0.08)');
+    c.fillStyle = fade; c.fillRect(0, 0, W, H);
+    c.globalCompositeOperation = 'source-over';
+    g.drawImage(L, cx - W/2, cy - H/2);
+  }
+  // your wheel arches (from the "wheel well" part of your model, if there is one)
+  function archShape(A) {
+    let z0 = A - 0.72, z1 = A + 0.72, top = FLOOR_Y + 0.45;
+    const a = TM.body['wheel well'];
+    if (a) {
+      let m = 1e9, M = -1e9, t = -1e9;
+      for (let i = 0; i < a.length; i += 3) if (Math.abs(a[i])*S > HW - 0.15 && Math.abs(a[i+2]*S - A) < 1.3) { m = Math.min(m, a[i+2]*S); M = Math.max(M, a[i+2]*S); t = Math.max(t, a[i+1]*S); }
+      if (M > m) { z0 = m - 0.06; z1 = M + 0.06; top = FLOOR_Y + t + 0.04; }
+    }
+    return { A, z0, z1, top };
+  }
+  const arches = [archShape(ARCH.f), archShape(ARCH.r)];
+
+  // ---- the two long sides ----
+  const BOT = FLOOR_Y - 0.05, TOP = ROOF - 0.14;
+  const ZF = ARCH.f + 0.7, ZR = REAR - 0.02;       // from just behind the cab window to the back corner
+  const CF = FRONT + 0.2;                          // lower cab, down at hood height
+  for (const side of [-1, 1]) {
+    const x = side*(HW + 0.012), rotY = side*Math.PI/2;
+    // a painter for a strip of the side wall: z0..z1 along the van, y0..y1 up
+    const strip = (z0, z1, y0, y1, seed, paint) => {
+      const W = z1 - z0, H = y1 - y0, cz = (z0 + z1)/2, cy = (y0 + y1)/2;
+      decal(W, H, VAN, [x, cy, cz], [0, rotY], (g, w, h, px) => {
+        const R = seeded(seed);
+        const P = (z, y) => [(-side*(z - cz) + W/2)*px, (y1 - y)*px];
+        paint(g, w, h, px, P, R);
+        // no paint over the wheel arches or any doorway
+        g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000';
+        for (const ar of arches) {
+          const [ax0] = P(side > 0 ? ar.z1 : ar.z0, 0), [ax1] = P(side > 0 ? ar.z0 : ar.z1, 0), [, ay] = P(0, ar.top);
+          g.beginPath(); g.moveTo(ax0, h + 2); g.lineTo(ax0, ay + 12); g.quadraticCurveTo(ax0, ay, ax0 + 12, ay); g.lineTo(ax1 - 12, ay); g.quadraticCurveTo(ax1, ay, ax1, ay + 12); g.lineTo(ax1, h + 2); g.fill();
+        }
+        for (const o of OPENINGS) if (Math.sign(o.x0 + o.x1) === side) { const [a0] = P(o.z0, 0), [a1] = P(o.z1, 0); g.fillRect(Math.min(a0, a1), 0, Math.abs(a1 - a0), h); }
+        g.globalCompositeOperation = 'source-over';
+      });
+    };
+    // the cargo side: grime, the logo, then rust on top of everything (it comes through the paint)
+    strip(ZF, ZR, BOT, TOP, side > 0 ? 911 : 377, (g, w, h, px, P, R) => {
+      grime(g, w, h, R, 0.4);
+      streaks(g, w, h, R, 55);
+      const [lx, ly] = P((ZF + ZR)/2 - 0.15, FLOOR_Y + 1.95);
+      logo(g, lx, ly, 2.7*px, R);
+      const ar = arches[1];
+      for (const k of [-1, -0.4, 0.3, 1]) { const [rx, ry] = P(ar.A + k*0.5*(ar.z1 - ar.z0)/1.1 + (R() - 0.5)*0.15, ar.top + 0.07 + (1 - Math.abs(k))*0.06); rust(g, rx, ry, (0.12 + R()*0.14)*px, (0.06 + R()*0.06)*px, R); }
+      for (let i = 0; i < 4; i++) { const [rx, ry] = P(ZF + R()*(ZR - ZF), FLOOR_Y + 0.02 + R()*0.1); rust(g, rx, ry, (0.1 + R()*0.25)*px, (0.04 + R()*0.05)*px, R, false); }
+      { const [rx, ry] = P(REAR - 0.18, FLOOR_Y + 0.15); rust(g, rx, ry, 0.2*px, 0.22*px, R); }
+      { const [rx, ry] = P(REAR - 0.12, FLOOR_Y + 1.3 + R()*0.6); rust(g, rx, ry, 0.06*px, 0.12*px, R); }
+      for (let i = 0; i < 9; i++) { const [rx, ry] = P(ZF + 0.2 + R()*(ZR - ZF - 0.4), FLOOR_Y + 0.4 + R()*(TOP - FLOOR_Y - 0.6)); rust(g, rx, ry, (0.025 + R()*0.06)*px, (0.02 + R()*0.045)*px, R); }
+      for (let i = 0; i < 6; i++) { const [rx] = P(ZF + R()*(ZR - ZF), 0); rust(g, rx, 3, (0.02 + R()*0.03)*px, 0.02*px, R); }
+    });
+    // the lower cab, below the window and the hood line
+    strip(CF, ZF, BOT, FLOOR_Y + 0.55, side > 0 ? 512 : 268, (g, w, h, px, P, R) => {
+      grime(g, w, h, R, 0.8, 1.2);
+      const ar = arches[0];
+      for (const k of [-0.8, 0, 0.8]) { const [rx, ry] = P(ar.A + k*0.45 + (R() - 0.5)*0.1, ar.top + 0.06); rust(g, rx, ry, (0.1 + R()*0.1)*px, (0.05 + R()*0.04)*px, R); }
+      { const [rx, ry] = P(ZF - 0.25, FLOOR_Y + 0.05); rust(g, rx, ry, 0.22*px, 0.07*px, R, false); }
+      { const [rx, ry] = P(CF + 0.15, FLOOR_Y + 0.1); rust(g, rx, ry, 0.12*px, 0.1*px, R); }
+    });
+  }
+
+  // ---- the back doors: dirt and rust along the bottom, below the windows ----
+  for (const [i, D] of rearDoors.entries()) {
+    const TD = TM.doors.slice().sort((a, b) => a.side - b.side)[i], vb = TD.tris['vehicle body'] || [];
+    let x0 = 1e9, x1 = -1e9, zo = 0;
+    for (let j = 0; j < vb.length; j += 3) { x0 = Math.min(x0, vb[j]*S); x1 = Math.max(x1, vb[j]*S); zo = Math.max(zo, vb[j+2]*S); }
+    let wy = 1.05; const wa = TD.tris.window;
+    if (wa) { wy = 1e9; for (let j = 1; j < wa.length; j += 3) wy = Math.min(wy, wa[j]*S); wy -= 0.04; }
+    if (!(x1 > x0)) continue;
+    const y0 = 0.08, W = x1 - x0 - 0.02, H = wy - y0;
+    decal(W, H, D.pivot, [(x0 + x1)/2, y0 + H/2, zo + 0.006], [0, 0], (g, w, h, px) => {
+      const R = seeded(700 + i*31);
+      grime(g, w, h, R, 0.55, 1.1);
+      streaks(g, w, h, R, 10);
+      const mid = w/2 + (D.side < 0 ? 0.12 : -0.12)*px;
+      rust(g, mid, h - 0.1*px, 0.3*px, 0.09*px, R, false);
+      rust(g, mid + (R() - 0.5)*0.5*px, h - 0.45*px, 0.06*px, 0.05*px, R);
+      rust(g, (D.side < 0 ? 0.1 : w/px - 0.1)*px, h*0.35, 0.04*px, 0.12*px, R);
+    });
+  }
+
+  // ---- the roof: years of leaves, bird mess and rust ----
+  decal(HW*2, REAR - ROOF_FRONT - 0.1, VAN, [0, ROOF + 0.006, (REAR + ROOF_FRONT + 0.1)/2], [-Math.PI/2, 0], (g, w, h, px) => {
+    const R = seeded(4040);
+    grime(g, w, h, R, 0, 1.6);
+    const e = g.createLinearGradient(0, 0, w, 0);
+    e.addColorStop(0, 'rgba(45,40,28,0.35)'); e.addColorStop(0.12, 'rgba(45,40,28,0)'); e.addColorStop(0.88, 'rgba(45,40,28,0)'); e.addColorStop(1, 'rgba(45,40,28,0.35)');
+    g.fillStyle = e; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(${70 + R()*30 | 0},${85 + R()*30 | 0},${40 + R()*15 | 0},${0.2 + R()*0.3})`; blob(g, (R() < 0.5 ? R()*0.15 : 0.85 + R()*0.15)*w, R()*h, 2 + R()*7, 2 + R()*5, R, 0.6); g.fill(); }
+    for (let i = 0; i < 7; i++) rust(g, R()*w, R()*h, (0.08 + R()*0.25)*px, (0.08 + R()*0.3)*px, R, false);
+    for (let i = 0; i < 14; i++) { g.fillStyle = 'rgba(232,230,220,0.7)'; blob(g, R()*w, R()*h, 2 + R()*5, 2 + R()*5, R, 0.8); g.fill(); }
+  });
+
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => redraws.forEach(f => f()));
+  return { redraws };
+})();
 
 /* ---------------- state ---------------- */
 const van = { x: -4, z: 1.6, heading: -Math.PI/2, speed: 0, steer: 0, spin: 0, door: 0, doorT: 0, rear: 0, rearT: 0, lights: true, dome: true, braking: false, bob: 0, bobV: 0, prevSpeed: 0,

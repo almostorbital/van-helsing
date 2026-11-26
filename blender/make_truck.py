@@ -157,9 +157,16 @@ def cut(target, cutter):
 import random
 RNG = random.Random(7)  # same rust every time you rebuild
 
+# The game now paints the rust (and grime) straight onto the panels, which blends in far better than
+# these raised patches. Set this to False to get the Blender rust patches back.
+RUST_PAINTED_IN_GAME = True
+
 def plate(name, plane, pos, cu, cv, ru, rv, m, jag=0.35, n=14):
     """A thin, ragged patch lying on a flat surface: plane 'x' (side), 'y' (front/back) or 'z' (roof).
     pos = how far out along that axis (pos[0] to pos[1]), (cu, cv) = centre, (ru, rv) = size."""
+    if RUST_PAINTED_IN_GAME and m.startswith('rust'):
+        for _ in range(n): RNG.random()   # keep the random numbers in step so nothing else moves
+        return None
     pts = []
     for i in range(n):
         a = i * 2 * math.pi / n
