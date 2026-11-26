@@ -76,6 +76,7 @@ COLORS = {
     'dashboard computer': '#18201d',
     'table': '#6b4a2e',
     'cork board': '#a07a4c',
+    'inside wall': '#6f5a44',    # the inside of your walls, doors and roof: warm brown, not the outside paint
 }
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -218,6 +219,9 @@ if SHELL:
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     if V['solid']:
         so = src_ob.modifiers.new('thickness', 'SOLIDIFY'); so.thickness = V['solid']; so.offset = -1; so.use_even_offset = False; so.use_quality_normals = True
+        # the new inside layer gets its own material slots, so the inside can be a different colour from the outside
+        n_out = len(src_ob.data.materials); so.material_offset = n_out; so.material_offset_rim = 0
+        for _ in range(n_out): src_ob.data.materials.append(mat('inside wall'))
         bpy.ops.object.modifier_apply(modifier=so.name)
         # redo the shading on the thicker shell: smooth over the rounded edges, flat on the flat panels
         bpy.ops.mesh.customdata_custom_splitnormals_clear()
@@ -228,6 +232,7 @@ if SHELL:
         bm.to_mesh(src_ob.data); bm.free()
     # your colours: the body gets the old cream paint, your headlights glow; the rest keep the colour you gave them
     for i, um in enumerate(src_ob.data.materials):
+        if um and um.name == 'inside wall': continue
         nm = (um.name if um else 'vehicle body').split('.')[0].strip()
         tgt = next((t for key, t in V['mats'].items() if key in nm.upper()), None)
         if tgt is None:

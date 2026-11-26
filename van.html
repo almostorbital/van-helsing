@@ -1173,7 +1173,7 @@ const VANPAINT = (() => {
   for (const side of [-1, 1]) {
     const x = side*(HW + 0.012), rotY = side*Math.PI/2;
     // a painter for a strip of the side wall: z0..z1 along the van, y0..y1 up
-    const strip = (z0, z1, y0, y1, seed, paint) => {
+    const strip = (z0, z1, y0, y1, seed, paint, fade = {}) => {
       const W = z1 - z0, H = y1 - y0, cz = (z0 + z1)/2, cy = (y0 + y1)/2;
       decal(W, H, VAN, [x, cy, cz], [0, rotY], (g, w, h, px) => {
         const R = seeded(seed);
@@ -1187,12 +1187,20 @@ const VANPAINT = (() => {
           g.beginPath(); g.moveTo(ax0, h + 2); g.lineTo(ax0, ay + 12); g.quadraticCurveTo(ax0, ay, ax0 + 12, ay); g.lineTo(ax1 - 12, ay); g.quadraticCurveTo(ax1, ay, ax1, ay + 12); g.lineTo(ax1, h + 2); g.fill();
         }
         for (const o of OPENINGS) if (Math.sign(o.x0 + o.x1) === side) { const [a0] = P(o.z0, 0), [a1] = P(o.z1, 0); g.fillRect(Math.min(a0, a1), 0, Math.abs(a1 - a0), h); }
+        // soften the edges that meet another strip, so no line shows where they join
+        const soft = (x0, y0, x1, y1) => { const gr = g.createLinearGradient(x0, y0, x1, y1); gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); };
+        for (const [edge, m] of Object.entries(fade)) {
+          const d = m*px, fx = P(edge === 'front' ? z0 : z1, 0)[0];
+          if (edge === 'top') soft(0, 0, 0, d);
+          else soft(fx, 0, fx + (fx < w/2 ? d : -d), 0);
+        }
         g.globalCompositeOperation = 'source-over';
       });
     };
     // the cargo side: grime, the logo, then rust on top of everything (it comes through the paint)
+    const DIRT = 0.6;   // road dirt reaches this high (metres), the same all along the van
     strip(ZF, ZR, BOT, TOP, side > 0 ? 911 : 377, (g, w, h, px, P, R) => {
-      grime(g, w, h, R, 0.4);
+      grime(g, w, h, R, DIRT/(TOP - BOT));
       streaks(g, w, h, R, 55);
       const [lx, ly] = P((ZF + ZR)/2 - 0.15, FLOOR_Y + 1.95);
       logo(g, lx, ly, 2.7*px, R);
@@ -1203,15 +1211,15 @@ const VANPAINT = (() => {
       { const [rx, ry] = P(REAR - 0.12, FLOOR_Y + 1.3 + R()*0.6); rust(g, rx, ry, 0.06*px, 0.12*px, R); }
       for (let i = 0; i < 9; i++) { const [rx, ry] = P(ZF + 0.2 + R()*(ZR - ZF - 0.4), FLOOR_Y + 0.4 + R()*(TOP - FLOOR_Y - 0.6)); rust(g, rx, ry, (0.025 + R()*0.06)*px, (0.02 + R()*0.045)*px, R); }
       for (let i = 0; i < 6; i++) { const [rx] = P(ZF + R()*(ZR - ZF), 0); rust(g, rx, 3, (0.02 + R()*0.03)*px, 0.02*px, R); }
-    });
+    }, { front: 0.4 });
     // the lower cab, below the window and the hood line
-    strip(CF, ZF, BOT, FLOOR_Y + 0.55, side > 0 ? 512 : 268, (g, w, h, px, P, R) => {
-      grime(g, w, h, R, 0.8, 1.2);
+    strip(CF, ZF + 0.4, BOT, FLOOR_Y + 0.55, side > 0 ? 512 : 268, (g, w, h, px, P, R) => {
+      grime(g, w, h, R, DIRT/(FLOOR_Y + 0.55 - BOT));
       const ar = arches[0];
       for (const k of [-0.8, 0, 0.8]) { const [rx, ry] = P(ar.A + k*0.45 + (R() - 0.5)*0.1, ar.top + 0.06); rust(g, rx, ry, (0.1 + R()*0.1)*px, (0.05 + R()*0.04)*px, R); }
       { const [rx, ry] = P(ZF - 0.25, FLOOR_Y + 0.05); rust(g, rx, ry, 0.22*px, 0.07*px, R, false); }
       { const [rx, ry] = P(CF + 0.15, FLOOR_Y + 0.1); rust(g, rx, ry, 0.12*px, 0.1*px, R); }
-    });
+    }, { back: 0.4, top: 0.15 });
   }
 
   // ---- the back doors: dirt and rust along the bottom, below the windows ----
