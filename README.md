@@ -16,6 +16,10 @@ Browsers connect to each other directly (WebRTC through the free [PeerJS](https:
 
 ## Controls
 
+**On a phone or tablet:** turn it sideways. The left thumb stick walks (or drives), drag on the right side to look, tap a gear slot to hold it, and the big **E** button uses whatever you're looking at. The other buttons change with what you're doing (Brake and Horn while driving, Zoom and Night vision on the roof cam...).
+
+**On a computer:**
+
 | On foot | |
 |---|---|
 | WASD + mouse | walk and look (Shift runs) |

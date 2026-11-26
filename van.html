@@ -1,5 +1,6 @@
 <title>Van Helsing</title>
 <meta name="claude:viewport-fit-sides" content="cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Special+Elite&family=VT323&display=swap">
@@ -128,6 +129,26 @@ html,body{height:100%;margin:0;background:var(--night);color:var(--text);overflo
 .mp .msg{margin:0;font-size:20px;color:var(--teal);min-height:1.2em}
 .mp .msg.bad{color:#ff8a7a}
 .mp .code{font-size:34px;color:var(--amber);letter-spacing:.14em}
+#touch{position:fixed;inset:0;z-index:4;pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none;font-family:var(--f-hud)}
+#touch .look{position:absolute;top:0;right:0;bottom:0;left:40%;pointer-events:auto;touch-action:none}
+#touch .stick{position:absolute;left:calc(18px + env(safe-area-inset-left,0px));bottom:calc(22px + env(safe-area-inset-bottom,0px));width:140px;height:140px;border-radius:50%;background:rgba(14,19,28,.45);border:2px solid rgba(223,230,233,.25);pointer-events:auto;touch-action:none}
+#touch .knob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;background:rgba(242,193,78,.55);border:2px solid rgba(242,193,78,.9)}
+#touch .btns{position:absolute;right:calc(14px + env(safe-area-inset-right,0px));bottom:calc(18px + env(safe-area-inset-bottom,0px));display:grid;grid-template-columns:repeat(3,64px);gap:10px;pointer-events:none;justify-items:center;align-items:end}
+#touch .b{pointer-events:auto;touch-action:none;width:64px;height:64px;border-radius:50%;background:rgba(14,19,28,.6);border:2px solid rgba(223,230,233,.35);color:var(--text);font-family:var(--f-hud);font-size:17px;line-height:1;display:grid;place-items:center;text-align:center;padding:0}
+#touch .b.big{width:78px;height:78px;border-color:var(--amber);color:var(--amber);font-size:22px}
+#touch .b.on{background:rgba(242,193,78,.35)}
+#touch .b[hidden]{display:none}
+#touch .top{position:absolute;top:calc(10px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);display:flex;gap:8px;pointer-events:none}
+#touch .top .b{width:auto;height:40px;border-radius:20px;padding:0 14px;font-size:17px}
+body.touch .bl{display:none}
+body.touch #hotbar{bottom:calc(16px + env(safe-area-inset-bottom,0px));gap:5px}
+body.touch #hotbar .slot{width:52px;height:48px;font-size:22px}
+body.touch #hotbar .slot{pointer-events:auto;cursor:pointer}
+body.touch #itemName{bottom:calc(70px + env(safe-area-inset-bottom,0px));font-size:17px}
+body.touch #hud .tl{font-size:85%}
+body.touch #players,body.touch #netStatus{display:none}
+#turnPhone{position:fixed;inset:0;z-index:40;display:none;place-items:center;background:var(--night);color:var(--text);font-family:var(--f-hud);font-size:26px;text-align:center;padding:24px}
+@media (orientation:portrait){body.touch.playing #turnPhone{display:grid}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 
@@ -163,6 +184,7 @@ html,body{height:100%;margin:0;background:var(--night);color:var(--text);overflo
       <div class="row"><button class="btn2" id="mpHost">Host a game</button><span>or</span><input id="mpCode" maxlength="10" placeholder="ROOM CODE" aria-label="Room code"><button class="btn2" id="mpJoin">Join</button></div>
       <p class="msg" id="mpMsg" role="status"></p>
     </div>
+    <p class="kicker" id="touchHelp" hidden style="letter-spacing:.06em;text-transform:none;font-size:20px;color:var(--text);margin:0">On a phone: turn it sideways. Left thumb moves (or drives), drag the right side to look, E uses whatever you're looking at.</p>
     <dl class="keys">
       <dt class="h">ON FOOT</dt>
       <dt>WASD · Mouse</dt><dd>walk and look · Shift to run</dd>
@@ -208,6 +230,17 @@ html,body{height:100%;margin:0;background:var(--night);color:var(--text);overflo
     <button class="btn" id="invClose">Back to it</button>
   </div>
 </div>
+
+<div id="touch" hidden>
+  <div class="look" id="tLook"></div>
+  <div class="stick" id="tStick"><div class="knob" id="tKnob"></div></div>
+  <div class="top"><button class="b" data-k="KeyI" id="tBag">Bag</button><button class="b" data-k="KeyF" id="tLights">Van lights</button></div>
+  <div class="btns">
+    <button class="b" id="tB1"></button><button class="b" id="tB2"></button><button class="b" id="tB3"></button>
+    <button class="b" id="tB4"></button><button class="b" id="tB5"></button><button class="b big" id="tUse">E</button>
+  </div>
+</div>
+<div id="turnPhone">Turn your phone sideways to play 📱↻</div>
 
 <div class="screen" id="note" hidden>
   <div class="paper"><h2 id="noteTitle"></h2><div class="body" id="noteBody"></div><p class="close">E or click to put it down</p></div>
@@ -430,7 +463,7 @@ const trees = [];
   const tuftM = new THREE.MeshLambertMaterial({ map:tuftT, alphaTest:0.4, side:THREE.DoubleSide, color:0x8aa070 });
   const tuftA = new THREE.PlaneGeometry(0.8, 0.55); tuftA.translate(0, 0.27, 0);
   const tuftB = tuftA.clone(); tuftB.rotateY(Math.PI/2);
-  const N = 4500, ta = new THREE.InstancedMesh(tuftA, tuftM, N), tb = new THREE.InstancedMesh(tuftB, tuftM, N);
+  const N = (window.matchMedia && matchMedia('(pointer: coarse)').matches) ? 1800 : 4500, ta = new THREE.InstancedMesh(tuftA, tuftM, N), tb = new THREE.InstancedMesh(tuftB, tuftM, N);
   for (let i=0;i<N;i++){ const a=Math.random()*TAU, r=Math.sqrt(Math.random())*(WORLD_R-4); const x=Math.cos(a)*r, z=Math.sin(a)*r; if (onRoad(x,z) || inLake(x,z)) { i--; continue; } const s=rand(0.6,1.4); q.setFromAxisAngle(V(0,1,0),Math.random()*TAU); p.set(x,0,z); sc.set(s,s*rand(0.8,1.3),s); m.compose(p,q,sc); ta.setMatrixAt(i,m); tb.setMatrixAt(i,m); col.setHSL(rand(0.2,0.3), 0.3, rand(0.35,0.6)); ta.setColorAt(i,col); tb.setColorAt(i,col); }
   scene.add(ta, tb);
   const logG = new THREE.CylinderGeometry(0.28, 0.32, 4, 8); logG.rotateZ(Math.PI/2);
@@ -1084,13 +1117,15 @@ canvas.addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('mousemove', e => {
   if (ui !== null) return;
   if (!locked && !(fallback && drag)) return;
-  const s = 0.0022, dx = e.movementX*s, dy = e.movementY*s;
+  look(e.movementX*0.0022, e.movementY*0.0022);
+});
+function look(dx, dy) {
   if (P.mode === 'foot') { if (!P.climb) P.yaw -= dx; P.pitch = clamp(P.pitch - dy, -1.45, 1.45); }
   else if (P.mode === 'sit' || P.mode === 'ride') { P.dYaw = clamp(P.dYaw - dx, -1.6, 1.6); P.dPitch = clamp(P.dPitch - dy, -0.8, 0.6); }
   else if (P.mode === 'scope') { const k = P.sFov/70; P.sYaw -= dx*k; P.sPitch = clamp(P.sPitch - dy*k, -1.1, 0.5); }
   else if (P.cam === 'seat') { P.dYaw = clamp(P.dYaw - dx, -1.9, 1.9); P.dPitch = clamp(P.dPitch - dy, -0.9, 0.7); }
   else { P.chaseYaw -= dx; }
-});
+}
 addEventListener('keydown', e => {
   if (['Space','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
   keys[e.code] = true;
@@ -2573,12 +2608,71 @@ function frame(now) {
     camera.lookAt(van.x, 1.4, van.z);
   }
   if (ui !== 'title') updNet(dt);
+  updTouch();
   const shot = pendingPhoto;
   if (shot) { vm.visible = false; photoFlash.intensity = shot === 'roof cam' ? 0 : 3.5; }
   renderer.render(scene, camera);
   if (shot) { grabPhoto(shot); pendingPhoto = false; photoFlash.intensity = 0; }
 }
+/* ---------------- touch screens: a joystick, drag to look, and big buttons ---------------- */
+if ((window.matchMedia && matchMedia('(pointer: coarse)').matches)) { const th = document.getElementById('touchHelp'); if (th) th.hidden = false; }
+const TOUCH = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
+if (TOUCH) {
+  fallback = true; document.body.classList.add('touch');
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1)); perf.pr = 1;
+  const fire = (code, type) => window.dispatchEvent(new KeyboardEvent(type || 'keydown', { code, key: code }));
+  const tap = code => { fire(code, 'keydown'); setTimeout(() => fire(code, 'keyup'), 60); };
+  // joystick: walk, or gas / brake / steer when driving
+  const stick = $('#tStick'), knob = $('#tKnob'); let sid = null, sx = 0, sy = 0;
+  const setStick = (x, y) => {
+    knob.style.transform = `translate(${x*42}px, ${y*42}px)`;
+    keys.KeyW = y < -0.3; keys.KeyS = y > 0.3; keys.KeyA = x < -0.3; keys.KeyD = x > 0.3;
+    keys.ShiftLeft = P.mode === 'foot' && Math.hypot(x, y) > 0.95;
+  };
+  stick.addEventListener('pointerdown', e => { sid = e.pointerId; stick.setPointerCapture(sid); const r = stick.getBoundingClientRect(); sx = r.left + r.width/2; sy = r.top + r.height/2; e.preventDefault(); });
+  stick.addEventListener('pointermove', e => { if (e.pointerId !== sid) return; let x = (e.clientX - sx)/60, y = (e.clientY - sy)/60; const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } setStick(x, y); });
+  const endStick = e => { if (e.pointerId !== sid) return; sid = null; setStick(0, 0); };
+  stick.addEventListener('pointerup', endStick); stick.addEventListener('pointercancel', endStick);
+  // drag anywhere on the right to look around
+  const lookEl = $('#tLook'); const drags = new Map();
+  lookEl.addEventListener('pointerdown', e => { drags.set(e.pointerId, [e.clientX, e.clientY]); lookEl.setPointerCapture(e.pointerId); e.preventDefault(); });
+  lookEl.addEventListener('pointermove', e => { const d = drags.get(e.pointerId); if (!d || ui !== null) return; look((e.clientX - d[0])*0.0055, (e.clientY - d[1])*0.0055); drags.set(e.pointerId, [e.clientX, e.clientY]); });
+  const endLook = e => drags.delete(e.pointerId);
+  lookEl.addEventListener('pointerup', endLook); lookEl.addEventListener('pointercancel', endLook);
+  // buttons
+  for (const b of document.querySelectorAll('#touch [data-k]')) b.addEventListener('pointerdown', e => { e.preventDefault(); tap(b.dataset.k); });
+  $('#tUse').addEventListener('pointerdown', e => { e.preventDefault(); tap('KeyE'); });
+  const act = { snap: () => useItem(), use: () => useItem(), aim: () => tap('KeyQ'), zin: () => zoom(1/1.18), zout: () => zoom(1.18), nv: () => tap('KeyN'), horn: () => tap('KeyH'), head: () => tap('KeyL'), chan: () => useItem() };
+  function zoom(k) { if (P.mode === 'scope') P.sFov = clamp(P.sFov*k, 7, 70); else aimFov = clamp(aimFov*k, 18, 72); }
+  for (const id of ['tB1', 'tB2', 'tB3', 'tB4', 'tB5']) {
+    const b = $('#' + id);
+    b.addEventListener('pointerdown', e => { e.preventDefault(); const a = b.dataset.a; if (a === 'brake') keys.Space = true; else if (act[a]) act[a](); });
+    const up = () => { if (b.dataset.a === 'brake') keys.Space = false; };
+    b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
+  }
+  // tap a gear slot to hold it
+  $('#hotbar').addEventListener('pointerdown', e => { const sl = e.target.closest('.slot'); if (!sl) return; e.preventDefault(); selectItem([...sl.parentNode.children].indexOf(sl)); });
+}
+// which buttons show depends on what you're doing
+let touchSig = '';
+function updTouch() {
+  if (!TOUCH) return;
+  $('#touch').hidden = ui !== null;
+  document.body.classList.toggle('playing', ui !== 'title');
+  const id = ITEMS[held].id;
+  const sets = P.mode === 'drive' ? [['brake', 'Brake'], ['horn', 'Horn'], ['head', 'Head-\nlights'], null, null]
+    : P.mode === 'scope' ? [['snap', '📸'], ['zin', 'Zoom\n+'], ['zout', 'Zoom\n−'], ['nv', 'Night\nvision'], null]
+    : P.mode === 'sit' ? [['chan', 'Next\nchannel'], null, null, null, null]
+    : P.mode === 'ride' ? [null, null, null, null, null]
+    : aim > 0.5 ? [['snap', '📸'], ['zin', 'Zoom\n+'], ['zout', 'Zoom\n−'], ['aim', 'Lower'], null]
+    : [['use', { flash: flashOn ? 'Light\noff' : 'Light\non', camera: '📸', emf: 'Read', trailcam: 'Place\ncam' }[id]], id === 'camera' ? ['aim', 'Raise'] : null, null, null, null];
+  const sig = P.mode + '|' + (aim > 0.5) + '|' + id + '|' + flashOn;
+  if (sig === touchSig) return; touchSig = sig;
+  ['tB1', 'tB2', 'tB3', 'tB4', 'tB5'].forEach((bid, i) => { const b = $('#' + bid), d = sets[i]; b.hidden = !d; if (d) { b.dataset.a = d[0]; b.textContent = d[1]; b.style.whiteSpace = 'pre'; } });
+  $('#tLights').hidden = P.mode === 'scope';
+}
 $('#startBtn').addEventListener('click', () => {
+  if (TOUCH) { try { const el = document.documentElement, r = (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el); if (r && r.catch) r.catch(() => {}); } catch (e) {} }   // full screen on phones, if the browser allows it
   $('#title').hidden = true; $('#hud').hidden = false; ui = null;
   initAudio(); lock(true); canvas.focus();
 });
