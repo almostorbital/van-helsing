@@ -3,7 +3,7 @@
 # and scaled to real size. Run it again after you change one:
 #   "C:\Program Files\Blender Foundation\Blender 4.4\blender.exe" --background --python blender/use_items.py
 import bpy, bmesh, os, json, math
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 DL = os.path.join(os.path.expanduser('~'), 'Downloads')
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'models', 'items.js')
@@ -210,6 +210,48 @@ if os.path.exists(TRAILCAM):
     out['models']['trailcam'] = {'nodes': [{'name': 'trailcam', 'parent': None, 'pos': [0, 0, 0], 'parts': tris_by_material(me, ['camo', 'camodark', 'lens'])}], 'anchors': {},
                                  'size': [round(hi[i] - lo[i], 4) for i in (0, 2, 1)]}
     print('TRAILCAM', {m: len(p['i'])//3 for m, p in out['models']['trailcam']['nodes'][0]['parts'].items()}, 'size', out['models']['trailcam']['size'], 'bottom', round(lo[2], 3))
+# YOUR character (Downloads/"monster hunter.blend") is how other players see you (replaces the made-up 'player').
+# Each bone becomes a moving part the game can swing when walking. It faces -Y in your file, like the old one.
+# Scaled to 1.8 m tall with the feet on the ground. Colours by part: head = skin, hips and feet = dark trousers,
+# everything else = the coat, which the game paints in each player's own colour.
+HUNTER = os.path.join(DL, 'monster hunter.blend')
+HUNTER_HEIGHT, HUNTER_TRIS = 1.8, 9000
+NODE = {'body part 2': ('body', None), 'body part 1': ('chest', 'body'), 'head': ('head', 'chest'),
+        'shoulder.l': ('arm.L', 'chest'), 'elbow.l': ('fore.L', 'arm.L'), 'shoulder.r': ('arm.R', 'chest'), 'elbow.r': ('fore.R', 'arm.R'),
+        'hip.l': ('leg.L', None), 'foot.l': ('shin.L', 'leg.L'), 'hip.r': ('leg.R', None), 'foot.r': ('shin.R', 'leg.R')}
+PART_MAT = lambda bone: 'skinp' if bone == 'head' else 'coatdark' if bone.startswith(('hip', 'foot')) else 'coat'
+if os.path.exists(HUNTER):
+    bpy.ops.wm.open_mainfile(filepath=HUNTER)
+    arm = next(o for o in bpy.context.scene.objects if o.type == 'ARMATURE')
+    body = next(o for o in bpy.context.scene.objects if o.type == 'MESH' and o.parent == arm)
+    for m in list(body.modifiers): body.modifiers.remove(m)                 # rest pose (the T-pose), no bending
+    md = body.modifiers.new('simplify', 'DECIMATE'); md.ratio = min(1, HUNTER_TRIS/len(body.data.polygons))
+    dg = bpy.context.evaluated_depsgraph_get(); me = body.evaluated_get(dg).to_mesh(); me.transform(body.matrix_world)
+    zs = [v.co.z for v in me.vertices]; z0 = min(zs); k = HUNTER_HEIGHT/(max(zs) - z0)
+    xs = [v.co.x for v in me.vertices]; cx = (min(xs) + max(xs))/2
+    to_game = lambda p: Vector(((p[0] - cx)*k, p[1]*k, (p[2] - z0)*k))
+    groups = {g.index: g.name for g in body.vertex_groups}
+    vbone = [groups[max(v.groups, key=lambda g: g.weight).group] if v.groups else 'body part 2' for v in me.vertices]
+    me.calc_loop_triangles(); nrm = me.corner_normals
+    pivots = {b.name: to_game(arm.matrix_world @ b.head_local) for b in arm.data.bones}
+    parts = {}
+    for tri in me.loop_triangles:
+        bones = [vbone[me.loops[li].vertex_index] for li in tri.loops]
+        bone = max(set(bones), key=bones.count); piv = pivots[bone]
+        mat = PART_MAT(bone)
+        P, seen = parts.setdefault(bone, {}).setdefault(mat, ({'p': [], 'n': [], 'i': []}, {}))
+        for li in tri.loops:
+            v = to_game(me.vertices[me.loops[li].vertex_index].co) - piv; n = nrm[li].vector
+            key = (round(v.x, 4), round(v.y, 4), round(v.z, 4), round(n.x, 2), round(n.y, 2), round(n.z, 2))
+            if key not in seen:
+                seen[key] = len(P['p'])//3; P['p'] += [round(q, 4) for q in G(key[:3])]; P['n'] += [round(q, 2) for q in G(key[3:])]
+            P['i'].append(seen[key])
+    nodes = []
+    for bone, (name, parent) in NODE.items():
+        rel = pivots[bone] - (pivots[next(b for b, (nm, _) in NODE.items() if nm == parent)] if parent else Vector())
+        nodes.append({'name': name, 'parent': parent, 'pos': [round(q, 4) for q in G(rel)], 'parts': {m: P for m, (P, _) in parts.get(bone, {}).items()}})
+    out['models']['player'] = {'nodes': nodes, 'anchors': {}, 'size': [round((max(xs) - min(xs))*k, 3), HUNTER_HEIGHT, 0], 'tpose': True}
+    print('HUNTER', len(me.loop_triangles), 'tris', {n['name']: sum(len(P['i'])//3 for P in n['parts'].values()) for n in nodes})
 # the desk phone from Blend Swap (Downloads/Phone.zip, CC0): sits on the counter in the van and rings with tips
 PHONE_ZIP = os.path.join(DL, 'Phone.zip')
 if os.path.exists(PHONE_ZIP):
