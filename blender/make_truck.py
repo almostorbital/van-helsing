@@ -15,15 +15,6 @@ OUT = os.path.join(os.path.expanduser('~'), 'Downloads', 'truck AI.blend')
 # Each of your vans, newest first; the first one found is used. The numbers say how it's turned, scaled and placed,
 # and where its windshield, cab window and dashboard end up (all in the finished van's metres).
 VANS = [
-    dict(file='chevy shell.blend',   # the Chevy Express from Sketchfab, made into a body by make_chevy_shell.py (CC-BY-4.0, Ddiaz Design)
-         k=1, move=(0, 0, 0), solid=0.04, roofz=2.05, ri=2.05,
-         ws=(2.66, 1.03, 1.2), glass_z=(1.1, 1.85), own_front=True, own_glass=True, bare=True, ready_doors=True, keep_post=True,
-         inside_z=0.85,              # it's lower inside than your van, so the shelves, map and couch are squashed down to fit
-         arches=(2.656, -1.679),     # where its wheels are
-         mats={'BODY': 'vehicle body', 'GLASS': 'window', 'GRILLE': 'grille', 'TAIL': 'TAIL LIGHTS', 'MARKER': 'marker',
-               'HEAD LIGHT': 'LIGHT', 'LAMP': 'chrome', 'TRIM': 'trim', 'UNDER': 'bumper', 'INSIDE': 'inside wall'},
-         door_outer=None, post_x=0.1, arch_x=1.2, mirror_y=2.6, wiper_z=1.15, roof_marker_y=0.5, stripe_end=2.0,
-         cab_glass=(1.0, 2.1, 1.0, 1.85), dash=(2.1, 2.75), hatch=None, ladder_x=-0.1),
     dict(file='van for game smooth.blend',
          k=1.25 / 0.882, move=(0, 0.4345, 0.2433),  # walls at x = +-1.25, back wall at y = -3.1, floor at z = 0
          solid=0.06,                 # your walls are single sheets: give them (and the doors) 6 cm of thickness
@@ -42,6 +33,15 @@ VANS = [
          door_outer=None, post_x=0.115, arch_x=1.245,
          mirror_y=2.48, wiper_z=1.02, roof_marker_y=2.3, stripe_end=2.85,
          cab_glass=(0.95, 2.1, 1.25, 2.2), dash=(1.78, 2.2), hatch=None, ladder_x=0.09),
+    dict(file='chevy shell.blend',   # last, so your own van wins;  the Chevy Express from Sketchfab, made into a body by make_chevy_shell.py (CC-BY-4.0, Ddiaz Design)
+         k=1, move=(0, 0, 0), solid=0.04, roofz=2.05, ri=2.05,
+         ws=(2.66, 1.03, 1.2), glass_z=(1.1, 1.85), own_front=True, own_glass=True, bare=True, ready_doors=True, keep_post=True,
+         inside_z=0.85,              # it's lower inside than your van, so the shelves, map and couch are squashed down to fit
+         arches=(2.656, -1.679),     # where its wheels are
+         mats={'BODY': 'vehicle body', 'GLASS': 'window', 'GRILLE': 'grille', 'TAIL': 'TAIL LIGHTS', 'MARKER': 'marker',
+               'HEAD LIGHT': 'LIGHT', 'LAMP': 'chrome', 'TRIM': 'trim', 'UNDER': 'bumper', 'INSIDE': 'inside wall'},
+         door_outer=None, post_x=0.1, arch_x=1.2, mirror_y=2.6, wiper_z=1.15, roof_marker_y=0.5, stripe_end=2.0,
+         cab_glass=(1.0, 2.1, 1.0, 1.85), dash=(2.1, 2.75), hatch=None, ladder_x=-0.1),
 ]
 V = next((v for v in VANS if os.path.exists(os.path.join(os.path.expanduser('~'), 'Downloads', v['file']))), None)
 SHELL = V is not None

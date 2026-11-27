@@ -40,7 +40,7 @@ Browsers connect to each other directly (WebRTC through the free [PeerJS](https:
 
 - `van.html` is the whole game (Three.js).
 - `models/` holds the 3D models the game loads, exported from Blender:
-  - `truck.js`: the van, from `blender/make_chevy_shell.py` (the body and back doors) and `blender/make_truck.py` (everything inside)
+  - `truck.js`: the van, from `blender/make_truck.py`
   - `creatures.js`: monsters, trees, town, landmarks, van furniture, from `blender/make_creatures.py`
   - `items.js`: the hand-made flashlight, camera and cryptometer, from `blender/use_items.py`
 - The `blender/` scripts build the `.blend` files and export them. Run them with Blender 4.4:
@@ -49,7 +49,3 @@ Browsers connect to each other directly (WebRTC through the free [PeerJS](https:
 blender --background --python blender/make_creatures.py
 blender --background --python blender/use_creatures.py
 ```
-
-## Credits
-
-The van body is based on ["2003 Chevrolet Express GMC Savana 2500 Cargo Van"](https://sketchfab.com/3d-models/2003-chevrolet-express-gmc-savana-2500-cargo-van-ed2a0b37a01e4e51ba5b82c35d4a9dae) by [Ddiaz Design](https://sketchfab.com/ddiaz-design), licensed under [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). It was rescaled, its back doors were cut out to open, and its badges, plate, seats and wheels were removed.
