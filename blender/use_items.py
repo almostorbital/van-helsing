@@ -1,4 +1,4 @@
-# Turns YOUR held-item models (Downloads/flashlight.blend, camera.blend, cryptometer.blend) and your tyre (TIRE.blend) into models/items.js.
+# Turns YOUR held-item models (Downloads/flashlight.blend, camera.blend, cryptometer.blend), your tyre (TIRE.blend) and your roof camera (roof camera.blend) into models/items.js.
 # Your files are only read. Each model is simplified (they're very detailed), turned to face forward in your hand,
 # and scaled to real size. Run it again after you change one:
 #   "C:\Program Files\Blender Foundation\Blender 4.4\blender.exe" --background --python blender/use_items.py
@@ -97,8 +97,66 @@ if os.path.exists(TIRE):
     out['models']['vanwheel'] = {'nodes': [{'name': 'vanwheel', 'parent': None, 'pos': [0, 0, 0], 'parts': {m: pr[0] for m, pr in parts.items()}}],
                                  'anchors': {}, 'size': [round((hi[1] - lo[1])*TIRE_RADIUS/R, 4), TIRE_RADIUS*2, TIRE_RADIUS*2]}
     print('TIRE', {m: len(pr[0]['i'])//3 for m, pr in parts.items()}, 'tris, width', out['models']['vanwheel']['size'][0])
+
+def tris_by_material(me, names, offset=(0, 0, 0)):
+    me.calc_loop_triangles(); nrm = me.corner_normals; parts = {}
+    for tri in me.loop_triangles:
+        P, seen = parts.setdefault(names[tri.material_index], ({'p': [], 'n': [], 'i': []}, {}))
+        for li in tri.loops:
+            v = me.vertices[me.loops[li].vertex_index].co; n = nrm[li].vector
+            key = (round(v.x - offset[0], 4), round(v.y - offset[1], 4), round(v.z - offset[2], 4), round(n.x, 2), round(n.y, 2), round(n.z, 2))
+            if key not in seen:
+                seen[key] = len(P['p'])//3; P['p'] += [round(q, 4) for q in G(key[:3])]; P['n'] += [round(q, 2) for q in G(key[3:])]
+            P['i'].append(seen[key])
+    return {m: pr[0] for m, pr in parts.items()}
+
+# YOUR roof camera (Downloads/roof camera.blend) sits on the van roof. In your file the lens points -Y; it's turned to point
+# forward, scaled to 0.5 m tall, and cut in two: the stalk and foot stay bolted to the roof, the body and lens turn on top.
+ROOFCAM = os.path.join(DL, 'roof camera.blend')
+ROOFCAM_HEIGHT, ROOFCAM_CUT = 0.5, -1.2    # metres tall; in your file, everything below z = -1.2 is the stalk and foot
+if os.path.exists(ROOFCAM):
+    bpy.ops.wm.open_mainfile(filepath=ROOFCAM)
+    bm = bmesh.new()
+    for o in [o for o in bpy.context.scene.objects if o.type == 'MESH']:
+        tmp = bmesh.new(); tmp.from_mesh(o.data); tmp.transform(o.matrix_world)
+        for f in tmp.faces: f.material_index = 2 if o.name.startswith('Cylinder') else 1     # 2 = lens ring, 1 = body
+        me = bpy.data.meshes.new('t'); tmp.to_mesh(me); tmp.free(); bm.from_mesh(me)
+    for f in bm.faces:
+        if all(v.co.z <= ROOFCAM_CUT + 1e-4 for v in f.verts): f.material_index = 0           # 0 = stalk and foot
+    # the glass: a dark disc set just inside the lens ring (the lens runs along Y, centred on x = z = 0)
+    ring = [v.co.copy() for v in bm.verts if any(f.material_index == 2 for f in v.link_faces)]
+    r_in = min(math.hypot(p.x, p.z) for p in ring)
+    body_front = min(v.co.y for v in bm.verts if any(f.material_index == 1 for f in v.link_faces))
+    disc = bmesh.ops.create_circle(bm, cap_ends=True, segments=24, radius=r_in*0.98)['verts']
+    for v in disc: v.co = (v.co.x, body_front - 0.03, v.co.y)
+    dfaces = list({f for v in disc for f in v.link_faces})
+    bmesh.ops.reverse_faces(bm, faces=dfaces)
+    for f in dfaces: f.material_index = 3
+    # turn it so the lens points forward, stand the foot on the origin, scale it
+    base = [v.co for v in bm.verts if v.co.z < ROOFCAM_CUT - 0.1]
+    cx = (min(p.x for p in base) + max(p.x for p in base))/2; cy = (min(p.y for p in base) + max(p.y for p in base))/2
+    z0 = min(v.co.z for v in bm.verts); h = max(v.co.z for v in bm.verts) - z0; k = ROOFCAM_HEIGHT/h
+    bm.transform(Matrix.Scale(k, 4) @ Matrix.Rotation(math.pi, 4, 'Z') @ Matrix.Translation((-cx, -cy, -z0)))
+    for f in bm.faces: f.smooth = True
+    for e in bm.edges: e.smooth = len(e.link_faces) == 2 and e.calc_face_angle(math.pi) < math.radians(35)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    pivot = (0, 0, (ROOFCAM_CUT - z0)*k)
+    lens_front = max(v.co.y for v in bm.verts if any(f.material_index == 2 for f in v.link_faces))
+    names = ['roofcam_base', 'roofcam_body', 'roofcam_lens', 'roofcam_glass']
+    bb = bm.copy(); bmesh.ops.delete(bb, geom=[f for f in bb.faces if f.material_index != 0], context='FACES')
+    bm_head = bm.copy(); bmesh.ops.delete(bm_head, geom=[f for f in bm_head.faces if f.material_index == 0], context='FACES')
+    me_b = bpy.data.meshes.new('rb'); bb.to_mesh(me_b); me_h = bpy.data.meshes.new('rh'); bm_head.to_mesh(me_h)
+    head_lo = [min(v.co[i] for v in bm_head.verts) for i in range(3)]; head_hi = [max(v.co[i] for v in bm_head.verts) for i in range(3)]
+    for m, c in zip(names, ('#26282b', '#34373c', '#8f959b', '#0c1826')): out['materials'][m] = {'c': c, 'e': 0}
+    out['models']['roofcam'] = {'nodes': [
+        {'name': 'base', 'parent': None, 'pos': [0, 0, 0], 'parts': tris_by_material(me_b, names)},
+        {'name': 'head', 'parent': 'base', 'pos': [round(q, 4) for q in G(pivot)], 'parts': tris_by_material(me_h, names, pivot)}],
+        'anchors': {'lens': [round(q, 4) for q in G([0, lens_front, (0 - z0)*k - pivot[2]])]},
+        'size': [round((head_hi[0] - head_lo[0]), 4), ROOFCAM_HEIGHT, round(head_hi[1] - head_lo[1], 4)],
+        'head_box': [[round(q, 4) for q in G([head_lo[0], head_lo[1], head_lo[2] - pivot[2]])], [round(q, 4) for q in G([head_hi[0], head_hi[1], head_hi[2] - pivot[2]])]]}
+    print('ROOFCAM', {m: len(p['i'])//3 for n in out['models']['roofcam']['nodes'] for m, p in n['parts'].items()}, 'pivot', pivot, 'anchors', out['models']['roofcam']['anchors'], 'size', out['models']['roofcam']['size'])
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 with open(OUT, 'w') as fh:
-    fh.write('// Made by blender/use_items.py from your flashlight, camera, cryptometer and tire .blend files.\n')
+    fh.write('// Made by blender/use_items.py from your flashlight, camera, cryptometer, tire and roof camera .blend files.\n')
     fh.write('window.ITEM_MODELS = ' + json.dumps(out, separators=(',', ':')) + ';\n')
 print('EXPORTED', OUT)

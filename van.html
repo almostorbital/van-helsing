@@ -575,7 +575,7 @@ function place(name, x, z, rot, opts = {}) {
 }
 /* ---------------- the garage: where the van lives, and where you start ----------------
    Built onto the side of HQ, facing the street. A roll-up door at the front (z = GZ0), the van parked inside nose-out. */
-const GX0 = -2.2, GX1 = 3.7, GZ0 = 5.6, GZ1 = 17.3, GH = 4.6, GDH = 4.2;   // inside walls, wall height, door height
+const GX0 = -2.2, GX1 = 3.7, GZ0 = 5.6, GZ1 = 17.3, GH = 5.4, GDH = 4.2;   // inside walls, wall height (tall enough to stand on the van roof), door height
 const inGarage = (x, z) => x > GX0 && x < GX1 && z > GZ0 && z < GZ1;
 const GARAGE = { open: 0, openT: 0 };
 {
@@ -1118,9 +1118,12 @@ for (const h of LIGHTS.heads.length ? LIGHTS.heads : [{ x:-0.8, y:FLOOR_Y + 0.42
 }
 { const rr = buildModel('roofrack').root; rr.position.set(0, ROOF, 1.2); VAN.add(rr); }
 const PERI = { x: 0, z: -0.62 };
-const PERIM = buildModel('periscope'); PERIM.root.position.set(PERI.x, ROOF, PERI.z); VAN.add(PERIM.root);
+// your roof camera (models/items.js, from roof camera.blend); the old box-built periscope if it's missing
+const OWN_ROOFCAM = !!CM.models.roofcam;
+const PERIM = buildModel(OWN_ROOFCAM ? 'roofcam' : 'periscope'); PERIM.root.position.set(PERI.x, ROOF, PERI.z); VAN.add(PERIM.root);
 const periHead = PERIM.nodes.head || new THREE.Group();
-const periLamp = box(0.04, 0.04, 0.04, basic(0x3a0c08), 0.1, 0.13, 0.1, periHead);
+const PERI_EYE = OWN_ROOFCAM ? new THREE.Vector3().fromArray(PERIM.anchors.lens).add(new THREE.Vector3(0, 0, -0.02)) : new THREE.Vector3(0, 0, -0.3);   // where the picture is taken from, on the head
+const periLamp = OWN_ROOFCAM ? box(0.03, 0.03, 0.03, basic(0x3a0c08), 0.09, 0.325, 0.16, periHead) : box(0.04, 0.04, 0.04, basic(0x3a0c08), 0.1, 0.13, 0.1, periHead);
 const periCam = new THREE.PerspectiveCamera(55, 16/9, 0.1, 400); periCam.rotation.order = 'YXZ';
 // the ladder (from your model) and the flat top of the roof
 const LADB = partBox('ladder');
@@ -1789,7 +1792,7 @@ function placeCamera(dt) {
     if (camera.fov !== 72) { camera.fov = 72; camera.updateProjectionMatrix(); }
   } else if (P.mode === 'scope') {
     periHead.updateMatrixWorld(true);
-    const v = new THREE.Vector3(0, 0, -0.3).applyMatrix4(periHead.matrixWorld);
+    const v = PERI_EYE.clone().applyMatrix4(periHead.matrixWorld);
     camera.position.copy(v);
     camera.rotation.set(P.sPitch + van.pitch*0.5, van.heading + P.sYaw, van.roll*0.5);
     if (Math.abs(camera.fov - P.sFov) > 0.05) { camera.fov = P.sFov; camera.updateProjectionMatrix(); }
@@ -2976,7 +2979,7 @@ function updFeeds(dt) {
   const l = toLocal(P.x, P.z), near = Math.abs(l.x) < HW + 2 && l.z > FRONT - 2 && l.z < REAR + 3;
   // the roof camera: the monitor shows what it sees
   periHead.updateMatrixWorld(true);
-  periCam.position.copy(V(0, 0, -0.3).applyMatrix4(periHead.matrixWorld));
+  periCam.position.copy(PERI_EYE.clone().applyMatrix4(periHead.matrixWorld));
   periCam.rotation.set(P.mode === 'scope' ? P.sPitch + van.pitch*0.5 : -0.05, van.heading + periHead.rotation.y, 0);
   if (P.mode === 'scope') periCam.fov = P.sFov; else periCam.fov = 55; periCam.updateProjectionMatrix();
   const CH = tv ? TV_CH[tv.ch] : null;
