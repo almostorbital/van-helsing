@@ -15,6 +15,15 @@ OUT = os.path.join(os.path.expanduser('~'), 'Downloads', 'truck AI.blend')
 # Each of your vans, newest first; the first one found is used. The numbers say how it's turned, scaled and placed,
 # and where its windshield, cab window and dashboard end up (all in the finished van's metres).
 VANS = [
+    dict(file='chevy shell.blend',   # the Chevy Express from Sketchfab, made into a body by make_chevy_shell.py (CC-BY-4.0, Ddiaz Design)
+         k=1, move=(0, 0, 0), solid=0.04, roofz=2.05, ri=2.05,
+         ws=(2.66, 1.03, 1.2), glass_z=(1.1, 1.85), own_front=True, own_glass=True, bare=True, ready_doors=True, keep_post=True,
+         inside_z=0.85,              # it's lower inside than your van, so the shelves, map and couch are squashed down to fit
+         arches=(2.656, -1.679),     # where its wheels are
+         mats={'BODY': 'vehicle body', 'GLASS': 'window', 'GRILLE': 'grille', 'TAIL': 'TAIL LIGHTS', 'MARKER': 'marker',
+               'HEAD LIGHT': 'LIGHT', 'LAMP': 'chrome', 'TRIM': 'trim', 'UNDER': 'bumper', 'INSIDE': 'inside wall'},
+         door_outer=None, post_x=0.1, arch_x=1.2, mirror_y=2.6, wiper_z=1.15, roof_marker_y=0.5, stripe_end=2.0,
+         cab_glass=(1.0, 2.1, 1.0, 1.85), dash=(2.1, 2.75), hatch=None, ladder_x=-0.1),
     dict(file='van for game smooth.blend',
          k=1.25 / 0.882, move=(0, 0.4345, 0.2433),  # walls at x = +-1.25, back wall at y = -3.1, floor at z = 0
          solid=0.06,                 # your walls are single sheets: give them (and the doors) 6 cm of thickness
@@ -38,6 +47,7 @@ V = next((v for v in VANS if os.path.exists(os.path.join(os.path.expanduser('~')
 SHELL = V is not None
 SHELL_FILE = os.path.join(os.path.expanduser('~'), 'Downloads', V['file']) if SHELL else None
 OWN_FRONT = SHELL and V['own_front']
+BARE = SHELL and V.get('bare', False)   # a van that brings its own mirrors, lights and trim: skip the extras made for the box van
 
 COLORS = {
     'vehicle body': '#cdc2a3',   # old cream paint, gone a bit grubby
@@ -209,14 +219,21 @@ if SHELL:
     # ---------------- body shell: your van ----------------
     with bpy.data.libraries.load(SHELL_FILE) as (src, dst):
         dst.objects = [n for n in src.objects]
-    src_ob = max((o for o in dst.objects if o is not None and o.type == 'MESH'), key=lambda o: len(o.data.polygons))
-    VAN.objects.link(src_ob); src_ob.name = 'body'
+    meshes = [o for o in dst.objects if o is not None and o.type == 'MESH']
+    src_ob = max(meshes, key=lambda o: len(o.data.polygons))
+    # a body that comes with its doors already cut out as their own objects ("door L", "door R")
+    READY = [o for o in meshes if o is not src_ob and o.name.startswith('door')] if V.get('ready_doors') else []
+    for o in [src_ob] + READY:
+        VAN.objects.link(o)
+        bpy.context.view_layer.objects.active = o
+        for q in bpy.context.view_layer.objects: q.select_set(q is o)
+        for md in list(o.modifiers): bpy.ops.object.modifier_apply(modifier=md.name)
+        # turn it round (your van's front points along -Y), scale it 1.25x, floor at z = 0, back wall at y = REAR
+        o.matrix_world = Matrix.Translation(V['move']) @ Matrix.Scale(V['k'], 4) @ Matrix.Rotation(math.pi, 4, 'Z') @ o.matrix_world
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    src_ob.name = 'body'
     bpy.context.view_layer.objects.active = src_ob
-    for o in bpy.context.view_layer.objects: o.select_set(o is src_ob)
-    for md in list(src_ob.modifiers): bpy.ops.object.modifier_apply(modifier=md.name)
-    # turn it round (your van's front points along -Y), scale it 1.25x, floor at z = 0, back wall at y = REAR
-    src_ob.matrix_world = Matrix.Translation(V['move']) @ Matrix.Scale(V['k'], 4) @ Matrix.Rotation(math.pi, 4, 'Z') @ src_ob.matrix_world
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    for q in bpy.context.view_layer.objects: q.select_set(q is src_ob)
     if V['solid']:
         so = src_ob.modifiers.new('thickness', 'SOLIDIFY'); so.thickness = V['solid']; so.offset = -1; so.use_even_offset = False; so.use_quality_normals = True
         # the new inside layer gets its own material slots, so the inside can be a different colour from the outside
@@ -231,28 +248,34 @@ if SHELL:
         for f in bm.faces: f.smooth = True
         bm.to_mesh(src_ob.data); bm.free()
     # your colours: the body gets the old cream paint, your headlights glow; the rest keep the colour you gave them
-    for i, um in enumerate(src_ob.data.materials):
-        if um and um.name == 'inside wall': continue
-        nm = (um.name if um else 'vehicle body').split('.')[0].strip()
-        tgt = next((t for key, t in V['mats'].items() if key in nm.upper()), None)
-        if tgt is None:
-            tgt = nm.lower() if nm.lower() not in COLORS else 'your ' + nm.lower()
-            if tgt not in COLORS:
-                c = um.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value if um and um.use_nodes else um.diffuse_color
-                srgb = [(1.055 * x ** (1 / 2.4) - 0.055) if x > 0.0031308 else 12.92 * x for x in c[:3]]
-                COLORS[tgt] = '#%02x%02x%02x' % tuple(max(0, min(255, round(x * 255))) for x in srgb)
-        src_ob.data.materials[i] = mat(tgt)
+    for ob in [src_ob] + READY:
+        for i, um in enumerate(ob.data.materials):
+            if um and um.name == 'inside wall': continue
+            nm = (um.name if um else 'vehicle body').split('.')[0].strip()
+            tgt = next((t for key, t in V['mats'].items() if key in nm.upper()), None)
+            if tgt is None:
+                tgt = nm.lower() if nm.lower() not in COLORS else 'your ' + nm.lower()
+                if tgt not in COLORS:
+                    c = um.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value if um and um.use_nodes else um.diffuse_color
+                    srgb = [(1.055 * x ** (1 / 2.4) - 0.055) if x > 0.0031308 else 12.92 * x for x in c[:3]]
+                    COLORS[tgt] = '#%02x%02x%02x' % tuple(max(0, min(255, round(x * 255))) for x in srgb)
+            ob.data.materials[i] = mat(tgt)
     if not V['mats']:
         src_ob.data.materials.clear(); src_ob.data.materials.append(mat('vehicle body'))
-    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.mesh.separate(type='LOOSE'); bpy.ops.object.mode_set(mode='OBJECT')
-    parts = sorted([o for o in VAN.objects if o.name.startswith('body')], key=lambda o: len(o.data.vertices), reverse=True)
+    if READY:
+        parts = [src_ob] + READY
+    else:
+        bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
+        bpy.ops.mesh.separate(type='LOOSE'); bpy.ops.object.mode_set(mode='OBJECT')
+        parts = sorted([o for o in VAN.objects if o.name.startswith('body')], key=lambda o: len(o.data.vertices), reverse=True)
     body = parts[0]; body.name = 'body'
     # the two smaller pieces are your back doors: close them onto the back of the van
     SHELL_DOORS = []
     for d in parts[1:3]:
         xs = [v.co.x for v in d.data.vertices]; ys = [v.co.y for v in d.data.vertices]
         d.name = 'door %s' % ('L' if sum(xs) < 0 else 'R')
+        if READY:   # already the right shape and in the right place
+            SHELL_DOORS.append((d.name, min(xs), max(xs), min(ys))); continue
         shift = REAR - max(ys)
         # no post between the doors (you'd walk through it), so each door grows a little to meet in the middle
         outer = max(abs(x) for x in xs); inner = min(abs(x) for x in xs)
@@ -291,14 +314,15 @@ if SHELL:
     centres = [(g[0] + g[-1]) / 2 for g in groups if len(g) > 3]
     print('ARCHES FOUND', [round(c, 2) for c in centres])
     if len(centres) >= 2: ARCH_F, ARCH_R = max(centres), min(centres)
+    if V.get('arches'): ARCH_F, ARCH_R = V['arches']
     scene['arch_front'] = ARCH_F; scene['arch_rear'] = ARCH_R
     # glass in your windshield
     g0z, g1z = V['glass_z']; gi = 0.035 + V['solid'] / 2
     GL = [(ws_y(g1z, gi), g1z), (ws_y(g1z, gi - 0.01), g1z), (ws_y(g0z, gi - 0.01), g0z), (ws_y(g0z, gi), g0z)]
-    prism('windshield glass', GL, -1.15, 1.15, 'window')
+    if not V.get('own_glass'): prism('windshield glass', GL, -1.15, 1.15, 'window')
     # glass in the windows of your back doors: find the holes by looking straight through each door
     from mathutils.bvhtree import BVHTree as _B
-    for nm, x0, x1, yout in SHELL_DOORS:
+    for nm, x0, x1, yout in ([] if V.get('own_glass') else SHELL_DOORS):
         d = bpy.data.objects[nm]; me = d.data
         t = _B.FromPolygons([v.co.copy() for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
         z0d, z1d = min(v.co.z for v in me.vertices), max(v.co.z for v in me.vertices)
@@ -355,21 +379,21 @@ for sx in (-1, 1):
     s = 'L' if sx < 0 else 'R'
     x0, x1 = sorted((sx * 1.25, sx * 1.257))
     SE = V['stripe_end'] if SHELL else 2.85
-    box('stripe %s' % s, x0, x1, REAR + 0.06, SE, 0.86, 0.98, 'stripe')
-    box('pinstripe %s' % s, x0, x1, REAR + 0.06, SE, 0.78, 0.81, 'stripe')
+    if not BARE: box('stripe %s' % s, x0, x1, REAR + 0.06, SE, 0.86, 0.98, 'stripe')
+    if not BARE: box('pinstripe %s' % s, x0, x1, REAR + 0.06, SE, 0.78, 0.81, 'stripe')
     if not SHELL: box('cab door seam %s' % s, x0, x1, 0.93, 0.955, 0.05, 2.25, 'trim')
     # mirrors on long arms, like a delivery van
     ax0, ax1 = sorted((sx * 1.22, sx * 1.5))
     MY = V['mirror_y'] if SHELL else 2.0
-    box('mirror arm %s' % s, ax0, ax1, MY, MY + 0.04, 1.62, 1.66, 'trim')
+    if not BARE: box('mirror arm %s' % s, ax0, ax1, MY, MY + 0.04, 1.62, 1.66, 'trim')
     mx0, mx1 = sorted((sx * 1.46, sx * 1.53))
-    box('mirror %s' % s, mx0, mx1, MY - 0.06, MY + 0.06, 1.4, 1.9, 'trim')
+    if not BARE: box('mirror %s' % s, mx0, mx1, MY - 0.06, MY + 0.06, 1.4, 1.9, 'trim')
     # amber marker lights on the sides
     kx0, kx1 = sorted((sx * 1.25, sx * 1.265))
     if not OWN_FRONT: box('marker front %s' % s, kx0, kx1, 2.75, 2.88, 0.35 if SHELL else 0.55, 0.42 if SHELL else 0.62, 'marker')
-    box('marker rear %s' % s, kx0, kx1, REAR + 0.15, REAR + 0.3, 2.15, 2.22, 'marker')
+    if not BARE: box('marker rear %s' % s, kx0, kx1, REAR + 0.15, REAR + 0.3, 2.15, 2.22, 'marker')
     # tail lights in the corners beside the doorway
-    if SHELL and V.get('tail_lights') is False: pass
+    if BARE or (SHELL and V.get('tail_lights') is False): pass
     elif OWN_FRONT:   # your doors fill the whole back, so the tail lights go on the ends of the side walls
         tx0, tx1 = sorted((sx * 1.2, sx * 1.28))
         box('tail light %s' % s, tx0, tx1, REAR - 0.075, REAR - 0.005, 0.45, 1.15, 'TAIL LIGHTS')
@@ -383,7 +407,7 @@ for sx in (-1, 1):
 for i in range(5):
     x = -0.5 + i * 0.25
     RMY = V['roof_marker_y'] if SHELL else 1.98
-    box('roof marker %d' % i, x - 0.05, x + 0.05, RMY, RMY + 0.08, RI - 0.02, ROOFZ + 0.05, 'marker')
+    if not BARE: box('roof marker %d' % i, x - 0.05, x + 0.05, RMY, RMY + 0.08, RI - 0.02, ROOFZ + 0.05, 'marker')
 
 # front end: grille, headlights, bumper
 if OWN_FRONT:   # you made your own headlights and engine vent
@@ -407,7 +431,7 @@ else:
         cyl('headlight rim %s' % s, 'y', (sx * 0.85, 3.115, 0.55), 0.165, 0.05, 'chrome')
         cyl('headlight %s' % s, 'y', (sx * 0.85, 3.13, 0.55), 0.13, 0.04, 'LIGHT')
     box('front bumper', -1.3, 1.3, 3.05, 3.27, -0.08, 0.18, 'bumper')
-box('rear step bumper', -1.25, 1.25, REAR - 0.22, REAR - 0.07, -0.12, -0.01, 'bumper')
+if not BARE: box('rear step bumper', -1.25, 1.25, REAR - 0.22, REAR - 0.07, -0.12, -0.01, 'bumper')
 
 # ladder on the right back corner, up and over the roof edge
 LY = (-2.98, -2.62)  # the two rails
@@ -465,7 +489,8 @@ for sx in (-1, 1):
     plate('rust back corner %s' % ('L' if sx < 0 else 'R'), 'y', (REAR - 0.014, REAR - 0.01), sx * 1.18, 0.2, 0.05, 0.18, 'rust')
 
 # ---------------- back doors ----------------
-if SHELL:   # your doors, with the teal stripe carried over and some rust along the bottom
+if BARE: pass               # a van with its own doors, handles and all
+elif SHELL:   # your doors, with the teal stripe carried over and some rust along the bottom
     for nm, x0, x1, yo in SHELL_DOORS:
         sx = -1 if nm.endswith('L') else 1; c = (x0 + x1) / 2
         box(nm + ' stripe', x0 + 0.02, x1 - 0.02, yo - 0.008, yo, 0.86, 0.98, 'stripe')
@@ -503,7 +528,7 @@ for i, (y0, y1) in enumerate(((-0.4, 0.4), (-2.3, -1.5))):
 
 # ---------------- extra details ----------------
 # riveted panel seams on the cargo sides
-for sx in (-1, 1):
+for sx in (() if BARE else (-1, 1)):
     s = 'L' if sx < 0 else 'R'
     x0, x1 = sorted((sx * 1.25, sx * 1.256))
     for y in (-2.62, -0.62):
@@ -517,11 +542,11 @@ for sx in (-1, 1):
             z += 0.22
 # roof seam rail along both top edges
 for sx in (-1, 1):
-    box('roof rail %s' % ('L' if sx < 0 else 'R'), *sorted((sx * 1.16, sx * 1.22)), REAR + 0.1, V['dash'][0] if SHELL else 1.95, ROOFZ, ROOFZ + 0.035, 'trim')
+    if not BARE: box('roof rail %s' % ('L' if sx < 0 else 'R'), *sorted((sx * 1.16, sx * 1.22)), REAR + 0.1, V['dash'][0] if SHELL else 1.95, ROOFZ, ROOFZ + 0.035, 'trim')
 # windshield wipers, parked at the bottom
 for sx in (-1, 1):
     WZ = V['wiper_z'] if SHELL else 1.45
-    box('wiper %s' % ('L' if sx < 0 else 'R'), sx * 0.55 - 0.42, sx * 0.55 + 0.42, ws_y(WZ) + 0.012, ws_y(WZ) + 0.03, WZ - 0.01, WZ + 0.01, 'trim')
+    if not BARE: box('wiper %s' % ('L' if sx < 0 else 'R'), sx * 0.55 - 0.42, sx * 0.55 + 0.42, ws_y(WZ) + 0.012, ws_y(WZ) + 0.03, WZ - 0.01, WZ + 0.01, 'trim')
 # amber turn signals beside the headlights
 for sx in (() if OWN_FRONT else (-1, 1)):
     box('turn signal %s' % ('L' if sx < 0 else 'R'), *sorted((sx * 1.05, sx * 1.2)), *((3.24, 3.27, 0.28, 0.38) if SHELL else (3.1, 3.135, 0.5, 0.62)), 'marker')
@@ -531,9 +556,9 @@ cyl('antenna', 'z', (1.0, 1.6, ROOFZ + 0.42), 0.008, 0.8, 'chrome', segs=6)
 if not (SHELL and V['hatch']):   # your roof hatch is already there
     box('roof vent', -0.35, 0.35, -2.55, -2.0, ROOFZ, ROOFZ + 0.1, 'trim')
     box('roof vent lid', -0.38, 0.38, -2.58, -1.97, ROOFZ + 0.1, ROOFZ + 0.13, 'bumper')
-cyl('fuel cap', 'x', (1.255, -0.35, 0.55), 0.08, 0.03, 'chrome', segs=14)
+if not BARE: cyl('fuel cap', 'x', (1.255, -0.35, 0.55), 0.08, 0.03, 'chrome', segs=14)
 for sx in (-1, 1):
-    box('mud flap %s' % ('L' if sx < 0 else 'R'), *sorted((sx * 0.95, sx * 1.22)), ARCH_R - 0.6, ARCH_R - 0.58, -0.38, 0.0, 'trim')
+    if not BARE: box('mud flap %s' % ('L' if sx < 0 else 'R'), *sorted((sx * 0.95, sx * 1.22)), ARCH_R - 0.6, ARCH_R - 0.58, -0.38, 0.0, 'trim')
 
 # ---------------- more inside ----------------
 # a shelf over the side window, loaded with evidence boxes
@@ -611,6 +636,33 @@ if os.path.exists(TV_FILE):
             o.scale = [v * sz for v in base.scale]
             o.rotation_euler = (0, 0, math.pi)              # screen faces into the van
             o.location = (0.97 if width < 0.8 else 0.95, y, 0.8 - lo_z * sz)
+
+# a lower van: squash the inside down to fit under its roof (V['inside_z'] = how much)
+IZ = V.get('inside_z') if SHELL else None
+if IZ:
+    INSIDE_PARTS = ('dashboard', 'gauge pod', 'counter', 'cork board', 'shelf', 'evidence box', 'couch', 'blanket', 'pillow', 'pizza box',
+                    'wall panel', 'panel groove', 'lava lamp', 'coffee', 'mug', 'fire extinguisher', 'extinguisher top', 'first aid', 'map', 'wheel tub')
+    for o in VAN.objects:
+        if o.name.startswith(INSIDE_PARTS) and o.type == 'MESH':
+            for v in o.data.vertices: v.co.z *= IZ
+            o.location.z *= IZ
+        elif o.name.startswith(('tv', 'monitor')): o.location.z *= IZ
+    # its walls lean in toward the roof: slide anything poking through them back inside
+    from mathutils.bvhtree import BVHTree
+    bpy.context.view_layer.update()
+    wall = BVHTree.FromObject(bpy.data.objects['body'], bpy.context.evaluated_depsgraph_get())
+    def inner_x(sx, y, z):
+        h = wall.ray_cast(Vector((0, y, z)), Vector((sx, 0, 0)), 3)
+        return abs(h[0].x) if h[0] else 9
+    for o in VAN.objects:
+        if o.type != 'MESH' or not o.name.startswith(INSIDE_PARTS + ('tv', 'monitor', 'cork', 'garlic', 'ceiling liner', 'ceiling rib', 'ceiling light')): continue
+        pts = [o.matrix_world @ v.co for v in o.data.vertices]
+        for sx in (-1, 1):
+            over = max((p.x*sx - (inner_x(sx, p.y, p.z) - 0.02) for p in pts if p.x*sx > 0.3 and p.z > 1.0), default=0)   # up where the walls lean in (not down by the wheel wells)
+            if over > 0 and not o.name.startswith(('ceiling', 'garlic')): o.location.x -= sx*over
+            elif over > 0:   # things that span the van: squeeze them narrower instead
+                for v in o.data.vertices:
+                    if v.co.x*sx > 0: v.co.x -= sx*over
 
 # ---------------- a nice view when you open the file ----------------
 sun = bpy.data.objects.new('Sun', bpy.data.lights.new('Sun', 'SUN')); scene.collection.objects.link(sun)

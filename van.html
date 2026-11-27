@@ -193,6 +193,7 @@ body.touch #players,body.touch #netStatus{display:none}
       <p class="msg" id="mpMsg" role="status"></p>
     </div>
     <p class="kicker" id="touchHelp" hidden style="letter-spacing:.06em;text-transform:none;font-size:20px;color:var(--text);margin:0">On a phone: turn it sideways. Left thumb moves (or drives), drag the right side to look, E uses whatever you're looking at.</p>
+    <p class="kicker" style="letter-spacing:.04em;text-transform:none;font-size:13px;opacity:.7;margin:0">Van model based on <a href="https://sketchfab.com/3d-models/2003-chevrolet-express-gmc-savana-2500-cargo-van-ed2a0b37a01e4e51ba5b82c35d4a9dae" target="_blank" rel="noopener" style="color:inherit">"2003 Chevrolet Express GMC Savana 2500 Cargo Van"</a> by <a href="https://sketchfab.com/ddiaz-design" target="_blank" rel="noopener" style="color:inherit">Ddiaz Design</a>, <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" style="color:inherit">CC BY 4.0</a></p>
     <dl class="keys">
       <dt class="h">ON FOOT</dt>
       <dt>WASD · Mouse</dt><dd>walk and look · Shift to run</dd>
@@ -1136,13 +1137,56 @@ let ROOF_FRONT = FRONT + 1.5;
 const VANPAINT = (() => {
   const PX = (window.matchMedia && matchMedia('(pointer: coarse)').matches) ? 200 : 330;   // texture pixels per metre
   const redraws = [];
+  // ---- the paint hugs the van: a map of how far out the body is, at every spot on the sides and the roof ----
+  let SURF = null;
+  function surfMaps() {
+    if (SURF) return SURF;
+    const C = 0.12, side = { '-1': new Map(), '1': new Map() }, roof = new Map(), a = TM.body['vehicle body'] || [];
+    const put = (x, y, z) => {
+      const sm = side[x < 0 ? -1 : 1], sk = Math.round(y/C) + ',' + Math.round(z/C), rk = Math.round(x/C) + ',' + Math.round(z/C);
+      if (!(Math.abs(x) <= sm.get(sk))) sm.set(sk, Math.abs(x));
+      if (!(y <= roof.get(rk))) roof.set(rk, y);
+    };
+    for (let i = 0; i < a.length; i += 9) {          // sample every triangle, big ones more often
+      const P = [0, 3, 6].map(o => [a[i+o]*S, a[i+o+1]*S + FLOOR_Y, a[i+o+2]*S]);
+      const L = Math.max(Math.hypot(P[0][0]-P[1][0], P[0][1]-P[1][1], P[0][2]-P[1][2]), Math.hypot(P[0][0]-P[2][0], P[0][1]-P[2][1], P[0][2]-P[2][2]), Math.hypot(P[1][0]-P[2][0], P[1][1]-P[2][1], P[1][2]-P[2][2]));
+      const n = Math.min(40, Math.ceil(L/0.06));
+      for (let u = 0; u <= n; u++) for (let v = 0; v <= n - u; v++) {
+        const b0 = u/n, b1 = v/n, b2 = 1 - b0 - b1;
+        put(P[0][0]*b0 + P[1][0]*b1 + P[2][0]*b2, P[0][1]*b0 + P[1][1]*b1 + P[2][1]*b2, P[0][2]*b0 + P[1][2]*b1 + P[2][2]*b2);
+      }
+    }
+    return SURF = { side, roof, C };
+  }
+  function surfAt(map, a, b, C) {
+    const i = Math.round(a/C), j = Math.round(b/C), v = map.get(i + ',' + j);
+    if (v !== undefined) return v;
+    let t = 0, k = 0;
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { const q = map.get((i + di) + ',' + (j + dj)); if (q !== undefined) { t += q; k++; } }
+    return k ? t/k : null;
+  }
+  function wrapDecal(m, rot) {
+    const sideways = rot[0] === 0 && Math.abs(Math.abs(rot[1]) - Math.PI/2) < 0.01, roofish = Math.abs(rot[0] + Math.PI/2) < 0.01;
+    if (!sideways && !roofish) return;
+    const { side, roof, C } = surfMaps();
+    m.updateMatrix(); const inv = m.matrix.clone().invert(), pos = m.geometry.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrix);          // where this bit of paint is, in the van
+      if (sideways) { const sg = v.x < 0 ? -1 : 1, x = surfAt(side[sg], v.y, v.z, C); if (x !== null) v.x = sg*(x + 0.01); }
+      else { const y = surfAt(roof, v.x, v.z, C); if (y !== null) v.y = y + 0.01; }
+      v.applyMatrix4(inv); pos.setXYZ(i, v.x, v.y, v.z);
+    }
+    pos.needsUpdate = true; m.geometry.computeVertexNormals();
+  }
   function decal(w, h, parent, pos, rot, draw) {
     const cw = Math.max(16, Math.round(w*PX)), ch = Math.max(16, Math.round(h*PX));
     const c = document.createElement('canvas'); c.width = cw; c.height = ch;
     const g = c.getContext('2d'), tex = new THREE.CanvasTexture(c); tex.anisotropy = 4;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map:tex, transparent:true, depthWrite:false,
+    const SEG = 0.15;   // bendy, so it can follow a curved van
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h, Math.max(1, Math.round(w/SEG)), Math.max(1, Math.round(h/SEG))), new THREE.MeshLambertMaterial({ map:tex, transparent:true, depthWrite:false,
       polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-4 }));
     m.position.set(pos[0], pos[1], pos[2]); m.rotation.set(rot[0], rot[1], 0, 'YXZ'); m.renderOrder = 1; parent.add(m);
+    if (parent === VAN) wrapDecal(m, rot);
     const rc = { seeds: [], layer: null, seed: 101 + redraws.length*17 };
     const redraw = () => { g.clearRect(0, 0, cw, ch); RC = rc; rc.seeds = []; draw(g, cw, ch, PX); flushRust(g, cw, ch); tex.needsUpdate = true; };
     redraw(); redraws.push(redraw);
@@ -3201,7 +3245,10 @@ for (const [i, D] of rearDoors.entries()) {
 }
 // across the back of the cab, just in front of the shelves; open (pushed to the walls) to start with
 const CAB_CURTAIN_Z = (() => { const sh = partBox('shelf'); return sh ? sh.z0 - 0.06 : SEAT_Z + 0.55; })();
-const cabCurtain = makeCurtain(VAN, 0, ROOF - 0.12, CAB_CURTAIN_Z, IW*2 - 0.04, ROOF - 0.12 - FLOOR_Y - 0.02, true);
+const CAB_TOP = ROOF - 0.12;
+let cabHalf = IW - 0.02;   // a van whose walls lean in at the top needs a narrower curtain
+{ const a = TM.body['inside wall'] || []; for (let i = 0; i < a.length; i += 3) { const x = Math.abs(a[i]*S), y = a[i+1]*S + FLOOR_Y, z = a[i+2]*S; if (Math.abs(z - CAB_CURTAIN_Z) < 0.3 && Math.abs(y - CAB_TOP) < 0.12 && x > 0.5) cabHalf = Math.min(cabHalf, x - 0.04); } }
+const cabCurtain = makeCurtain(VAN, 0, CAB_TOP, CAB_CURTAIN_Z, cabHalf*2, CAB_TOP - FLOOR_Y - 0.02, true);
 for (const [i, D] of rearDoors.entries()) {
   if (!doorCurtains[i]) continue;
   const c = doorCurtains[i];
