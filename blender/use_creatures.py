@@ -5,8 +5,8 @@
 import bpy, os, json, re
 # Blender renames a second "head" to "head.001"; inside one model the names are unique, so drop that suffix
 base = lambda n: re.sub(r'\.\d{3}$', '', n)
-SRC = os.path.join(os.path.expanduser('~'), 'Downloads', 'creatures.blend')
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'models', 'creatures.js')
+SRC = os.environ.get('CREATURES_BLEND') or os.path.join(os.path.expanduser('~'), 'Downloads', 'creatures.blend')
+OUT = os.environ.get('CREATURES_JS') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'models', 'creatures.js')
 bpy.ops.wm.open_mainfile(filepath=SRC)
 dg = bpy.context.evaluated_depsgraph_get()
 G = lambda v: (v[0], v[2], -v[1])          # Blender (x, y, z) -> game (x, z, -y)

@@ -7,7 +7,7 @@
 import bpy, bmesh, math, os, random
 from mathutils import Vector, Matrix
 
-OUT = os.path.join(os.path.expanduser('~'), 'Downloads', 'creatures.blend')
+OUT = os.environ.get('CREATURES_BLEND') or os.path.join(os.path.expanduser('~'), 'Downloads', 'creatures.blend')
 R = random.Random(13)
 
 # colour, glow strength (0 = none)
@@ -15,6 +15,8 @@ COLORS = {
     # Gary
     'fur': ('#16180f', 0), 'moss': ('#2f3a1e', 0), 'skin': ('#3d3a33', 0), 'bone': ('#d6ccb2', 0), 'antler': ('#3a2c20', 0),
     'socket': ('#030303', 0), 'eye': ('#fff1a8', 3), 'tooth': ('#c9bf9f', 0),
+    'wskin': ('#7d817c', 0), 'wdark': ('#1d1a19', 0), 'hide': ('#3b3128', 0), 'blood': ('#5a0f0b', 0), 'claw': ('#151311', 0),
+    'crack': ('#3a352c', 0), 'weye': ('#bfe6ff', 3),
     # Kevin
     'mothfur': ('#bfb08c', 0), 'mothdark': ('#2b2117', 0), 'redeye': ('#ff2a10', 3), 'wing': ('#a89a76', 0), 'wingdark': ('#2a1f14', 0),
     'wingeye': ('#e7dcc2', 0),
@@ -136,79 +138,100 @@ def mirror(fn):
     for s in (1, -1): fn(s, 'L' if s > 0 else 'R')
 
 # =====================================================================================
-# GARY: gaunt, far too tall, a bone-white deer skull for a face, antlers like dead branches
+# GARY, THE WENDIGO: starved and far too tall, grey frostbitten skin stretched over bones, a deer skull for a face,
+# huge antlers, arms that hang down past its knees, long claws, and eyes that glow in the dark.
+# (same joints and part names as before, so all of Gary's moves still work)
 # =====================================================================================
+RW = random.Random(77)          # its own dice, so the other creatures come out exactly the same as before
 C = model('gary', 0)
-hips = Part(C, 'hips', (0, 0, 1.38)); hips.sphere((0, 0.03, 1.42), (0.19, 0.15, 0.13), 'skin'); hips.done()
-legs = {}
+hips = Part(C, 'hips', (0, 0, 1.38))
+hips.sphere((0, 0.03, 1.42), (0.15, 0.12, 0.11), 'wskin')
+hips.sphere((0, 0.06, 1.38), (0.17, 0.1, 0.06), 'bone', 10, 5)                    # hip bones poking out
+for i in range(10):                                                              # a ragged loincloth of old hide
+    a = math.pi*(0.15 + 0.7*i/9)
+    hips.cone((math.cos(a)*0.15, -math.sin(a)*0.1 + 0.02, 1.4), (math.cos(a)*0.2, -math.sin(a)*0.14, 1.02 + RW.uniform(-0.08, 0.08)), 0.045, 'hide', 4)
+hips.done()
 def gary_leg(s, n):
     th = Part(C, 'thigh.' + n, (s*0.15, 0, 1.34), hips)
-    th.cyl((s*0.15, 0, 1.34), (s*0.15, -0.07, 0.76), 0.06, 0.035, 'skin')
-    for i in range(12): th.cone((s*(0.15 + R.uniform(-0.05, 0.05)), R.uniform(-0.05, 0.05), 1.34 - i*0.045), (s*(0.17 + R.uniform(-0.04, 0.06)), R.uniform(-0.04, 0.08), 0.95 - i*0.04), 0.03, 'fur' if i % 3 else 'moss', 4)
+    th.cyl((s*0.15, 0, 1.34), (s*0.15, -0.07, 0.76), 0.05, 0.03, 'wskin')            # thin as a broom handle
+    th.sphere((s*0.155, -0.02, 1.1), (0.055, 0.05, 0.16), 'wskin', 8, 6)              # a little wasted muscle
+    for i in range(3): th.cone((s*(0.17 + RW.uniform(-0.02, 0.03)), RW.uniform(-0.04, 0.05), 1.28 - i*0.12), (s*0.19, RW.uniform(0.0, 0.06), 1.0 - i*0.1), 0.025, 'hide', 4)
     th.done()
     kn = Part(C, 'knee.' + n, (s*0.15, -0.07, 0.76), th)
-    kn.sphere((s*0.15, -0.07, 0.76), (0.05, 0.05, 0.05), 'skin', 8, 5)
-    kn.cyl((s*0.15, -0.07, 0.76), (s*0.15, 0.13, 0.17), 0.035, 0.024, 'skin')     # backward-bending shin, like a deer
-    kn.cyl((s*0.15, 0.13, 0.17), (s*0.15, -0.04, 0.03), 0.024, 0.02, 'skin')
-    for dx in (-0.035, 0.0, 0.035): kn.cone((s*0.15 + dx, -0.04, 0.035), (s*0.15 + dx*1.6, -0.24, 0.0), 0.016, 'bone', 5)
+    kn.sphere((s*0.15, -0.075, 0.76), (0.055, 0.05, 0.05), 'bone', 8, 5)             # knobbly knee
+    kn.cyl((s*0.15, -0.07, 0.76), (s*0.15, 0.13, 0.17), 0.03, 0.02, 'wskin')         # backward-bending shin, like a deer
+    kn.cyl((s*0.15, 0.13, 0.17), (s*0.15, -0.04, 0.03), 0.02, 0.022, 'wdark')        # blackened, frostbitten feet
+    for dx in (-0.04, 0.0, 0.04): kn.cone((s*0.15 + dx, -0.04, 0.035), (s*0.15 + dx*1.8, -0.3, 0.0), 0.016, 'claw', 5)
     kn.done()
 mirror(gary_leg)
 torso = Part(C, 'torso', (0, 0, 1.38), hips)
-torso.cyl((0, 0.02, 1.42), (0, -0.04, 1.84), 0.13, 0.19, 'skin')                 # a horribly thin waist
-torso.sphere((0, -0.02, 2.0), (0.26, 0.2, 0.32), 'skin', 14, 9)                   # rib cage
-for i in range(6):                                                               # ribs showing through
-    z = 1.8 + i*0.075; pts = []
-    for k in range(9):
-        a = math.pi*(0.15 + 0.7*k/8)
-        pts.append((math.cos(a)*0.275, -math.sin(a)*0.215 - 0.02, z - abs(k - 4)*0.012))
-    for k in range(8): torso.cyl(pts[k], pts[k + 1], 0.013, 0.013, 'bone', 5)
-for i in range(7): torso.sphere((0, 0.2 - i*0.005, 1.6 + i*0.1), (0.035, 0.035, 0.035), 'bone', 6, 4)   # spine knobs
-torso.sphere((0, 0.0, 2.27), (0.36, 0.21, 0.12), 'fur', 12, 6)                    # hunched shoulders
-for i in range(46):                                                              # long matted fur and moss hanging off it
-    a = R.uniform(0, 2*math.pi); zb = R.uniform(1.75, 2.32)
-    rr = 0.27 if zb < 2.2 else 0.33
-    base = (math.cos(a)*rr, math.sin(a)*rr*0.8, zb)
-    if base[1] < -0.12 and zb < 2.15: continue                                   # keep the ribs on show
-    torso.cone(base, (base[0]*1.15, base[1]*1.15 + 0.03, zb - R.uniform(0.25, 0.6)), R.uniform(0.025, 0.045), 'moss' if i % 4 == 0 else 'fur', 4)
+torso.cyl((0, 0.02, 1.42), (0, -0.03, 1.84), 0.1, 0.17, 'wskin')                  # a horribly thin waist, sucked in
+torso.sphere((0, -0.02, 2.0), (0.24, 0.19, 0.31), 'wskin', 14, 9)                 # rib cage
+for i in range(8):                                                               # every rib showing
+    z = 1.76 + i*0.065; pts = []
+    for k in range(11):
+        a = math.pi*(0.1 + 0.8*k/10)
+        pts.append((math.cos(a)*0.252, -math.sin(a)*0.2 - 0.02, z - abs(k - 5)*0.011))
+    for k in range(10): torso.cyl(pts[k], pts[k + 1], 0.014, 0.014, 'bone', 5)
+torso.cyl((0, -0.215, 1.78), (0, -0.215, 2.22), 0.02, 0.02, 'bone', 5)            # breastbone
+for i in range(9): torso.sphere((0, 0.19 - i*0.004, 1.5 + i*0.09), (0.035, 0.04, 0.03), 'bone', 6, 4)   # spine knobs down the back
+torso.sphere((0, 0.0, 2.25), (0.34, 0.19, 0.1), 'wskin', 12, 6)                    # bony hunched shoulders
+for s in (1, -1): torso.sphere((s*0.3, -0.02, 2.27), (0.07, 0.07, 0.05), 'bone', 8, 5)   # shoulder blades poking up
+for i in range(14):                                                              # strips of rotten hide hanging off its back and shoulders
+    a = RW.uniform(0.15, 0.85)*math.pi + math.pi; zb = RW.uniform(2.0, 2.3)
+    base = (math.cos(a)*0.3, -math.sin(a)*0.18 + 0.04, zb)
+    torso.cone(base, (base[0]*1.1, base[1] + 0.06, zb - RW.uniform(0.3, 0.75)), RW.uniform(0.03, 0.05), 'hide' if i % 3 else 'wdark', 4)
+for k in range(5):                                                               # old wounds and stains on the chest
+    torso.sphere((RW.uniform(-0.15, 0.15), -0.205, RW.uniform(1.85, 2.15)), (0.03, 0.01, 0.025), 'blood', 6, 4)
 torso.done()
 def gary_arm(s, n):
     a = Part(C, 'arm.' + n, (s*0.31, -0.02, 2.22), torso)
-    a.sphere((s*0.31, -0.02, 2.22), (0.07, 0.07, 0.07), 'skin', 8, 5)
-    a.cyl((s*0.31, -0.02, 2.22), (s*0.37, 0.0, 1.55), 0.06, 0.042, 'skin')
-    for i in range(5): a.cone((s*(0.33 + R.uniform(-0.03, 0.03)), R.uniform(-0.02, 0.05), 2.15 - i*0.1), (s*0.4, R.uniform(0.0, 0.08), 1.85 - i*0.1), 0.03, 'fur', 4)
+    a.sphere((s*0.31, -0.02, 2.22), (0.06, 0.06, 0.06), 'bone', 8, 5)
+    a.cyl((s*0.31, -0.02, 2.22), (s*0.37, 0.0, 1.55), 0.045, 0.03, 'wskin')          # stick-thin upper arm
+    a.cone((s*0.34, 0.03, 2.1), (s*0.4, 0.08, 1.7), 0.03, 'hide', 4)
     a.done()
     f = Part(C, 'fore.' + n, (s*0.37, 0.0, 1.55), a)
-    f.sphere((s*0.37, 0, 1.55), (0.045, 0.045, 0.045), 'skin', 8, 5)
-    f.cyl((s*0.37, 0, 1.55), (s*0.39, -0.05, 0.86), 0.042, 0.032, 'skin')
-    f.sphere((s*0.39, -0.06, 0.82), (0.05, 0.035, 0.065), 'skin', 8, 6)
-    for k, dx in enumerate((-0.03, -0.01, 0.01, 0.03)):                            # long bony fingers ending in claws
-        top = (s*(0.39 + dx), -0.07, 0.78)
-        mid = (s*(0.39 + dx*1.5), -0.1, 0.6 + abs(dx))
-        f.cyl(top, mid, 0.012, 0.009, 'skin', 5)
-        f.cone(mid, (s*(0.39 + dx*1.8), -0.16, 0.42 + abs(dx)*2), 0.009, 'bone', 5)
+    f.sphere((s*0.37, 0, 1.55), (0.045, 0.045, 0.045), 'bone', 8, 5)                # pointy elbow
+    f.cyl((s*0.37, 0, 1.55), (s*0.4, -0.06, 0.66), 0.033, 0.026, 'wskin')            # forearm, much longer than a person's
+    f.cyl((s*0.395, -0.05, 0.86), (s*0.4, -0.06, 0.66), 0.03, 0.03, 'wdark')        # hands black with frostbite
+    f.sphere((s*0.4, -0.07, 0.62), (0.05, 0.035, 0.07), 'wdark', 8, 6)
+    for k, dx in enumerate((-0.035, -0.012, 0.012, 0.035)):                         # long bony fingers ending in hooked claws
+        top = (s*(0.4 + dx), -0.08, 0.57)
+        mid = (s*(0.4 + dx*1.6), -0.12, 0.38 + abs(dx))
+        f.cyl(top, mid, 0.011, 0.008, 'wdark', 5)
+        f.cone(mid, (s*(0.4 + dx*2), -0.22, 0.16 + abs(dx)*2), 0.009, 'claw', 5)
     f.done()
 mirror(gary_arm)
 head = Part(C, 'head', (0, -0.12, 2.38), torso)
-head.cyl((0, -0.04, 2.3), (0, -0.2, 2.5), 0.075, 0.06, 'skin')                    # neck
+head.cyl((0, -0.04, 2.3), (0, -0.2, 2.5), 0.05, 0.045, 'wskin')                    # long thin neck
+for i in range(3): head.sphere((0, -0.03 - i*0.07, 2.33 + i*0.07), (0.03, 0.03, 0.03), 'bone', 6, 4)
 head.sphere((0, -0.28, 2.56), (0.12, 0.17, 0.12), 'bone', 12, 8)                  # deer skull
-head.cyl((0, -0.38, 2.55), (0, -0.66, 2.47), 0.085, 0.035, 'bone', 10)            # long snout
-head.sphere((0, -0.33, 2.64), (0.11, 0.06, 0.035), 'bone', 10, 5)                 # brow ridge
+head.cyl((0, -0.38, 2.55), (0, -0.68, 2.47), 0.085, 0.032, 'bone', 10)            # long snout
+head.sphere((0, -0.33, 2.64), (0.115, 0.06, 0.035), 'bone', 10, 5)                # brow ridge
+head.sphere((0, -0.5, 2.535), (0.05, 0.12, 0.012), 'crack', 6, 4)                 # a crack down the snout
 for s in (1, -1):
-    head.sphere((s*0.07, -0.37, 2.585), (0.042, 0.03, 0.04), 'socket', 8, 6)      # hollow eye sockets...
-    head.sphere((s*0.072, -0.389, 2.585), (0.017, 0.012, 0.017), 'eye', 8, 6)    # ...with pin-prick eyes deep inside
-    head.sphere((s*0.02, -0.66, 2.5), (0.012, 0.012, 0.012), 'socket', 6, 4)     # nostrils
-    for i in range(5): head.cone((s*0.04, -0.42 - i*0.045, 2.49 - i*0.006), (s*0.042, -0.43 - i*0.045, 2.44 - i*0.006), 0.01, 'tooth', 4)
-    # antlers like dead branches
-    b0, b1, b2, b3 = (s*0.07, -0.25, 2.66), (s*0.24, -0.17, 2.95), (s*0.4, -0.06, 3.22), (s*0.36, 0.06, 3.46)
-    head.chain([b0, b1, b2, b3], 0.03, 0.01, 'antler', 6)
-    head.chain([b1, (s*0.2, -0.36, 3.12), (s*0.22, -0.44, 3.24)], 0.018, 0.007, 'antler', 5)
-    head.chain([b2, (s*0.58, -0.16, 3.33), (s*0.66, -0.2, 3.42)], 0.016, 0.006, 'antler', 5)
-    head.chain([b2, (s*0.46, 0.16, 3.38)], 0.014, 0.006, 'antler', 5)
+    head.sphere((s*0.07, -0.37, 2.585), (0.046, 0.032, 0.044), 'socket', 8, 6)    # deep black eye sockets...
+    head.sphere((s*0.072, -0.392, 2.585), (0.022, 0.014, 0.022), 'weye', 8, 6)   # ...with cold glowing eyes deep inside
+    head.sphere((s*0.02, -0.68, 2.5), (0.012, 0.012, 0.012), 'socket', 6, 4)     # nostrils
+    for i in range(6): head.cone((s*0.042, -0.4 - i*0.045, 2.49 - i*0.006), (s*0.044, -0.41 - i*0.045, 2.42 - i*0.006), 0.011, 'tooth', 4)   # long fangs
+    head.sphere((s*0.045, -0.5, 2.47), (0.02, 0.1, 0.012), 'blood', 6, 4)        # blood round the mouth
+    # huge antlers like dead branches, lots of points
+    b0, b1, b2, b3, b4 = (s*0.07, -0.25, 2.66), (s*0.26, -0.17, 2.98), (s*0.45, -0.05, 3.25), (s*0.5, 0.06, 3.5), (s*0.44, 0.14, 3.68)
+    head.chain([b0, b1, b2, b3, b4], 0.034, 0.01, 'antler', 6)
+    head.chain([b1, (s*0.2, -0.38, 3.14), (s*0.24, -0.48, 3.28)], 0.02, 0.007, 'antler', 5)
+    head.chain([b2, (s*0.66, -0.18, 3.36), (s*0.78, -0.22, 3.5)], 0.018, 0.006, 'antler', 5)
+    head.chain([b2, (s*0.55, 0.16, 3.42), (s*0.6, 0.22, 3.55)], 0.016, 0.006, 'antler', 5)
+    head.chain([b3, (s*0.68, 0.02, 3.66)], 0.014, 0.005, 'antler', 5)
+    head.chain([b3, (s*0.36, -0.1, 3.72)], 0.013, 0.005, 'antler', 5)
+    for k in range(3):                                                           # rags of velvet and moss caught on them
+        p = (s*RW.uniform(0.28, 0.5), RW.uniform(-0.15, 0.05), RW.uniform(3.0, 3.4))
+        head.cone(p, (p[0], p[1] + 0.02, p[2] - RW.uniform(0.15, 0.3)), 0.015, 'hide', 4)
 head.done()
 jaw = Part(C, 'jaw', (0, -0.3, 2.5), head)
-jaw.cyl((0, -0.32, 2.49), (0, -0.6, 2.43), 0.06, 0.028, 'bone', 8)
+jaw.cyl((0, -0.32, 2.49), (0, -0.62, 2.42), 0.06, 0.026, 'bone', 8)
 for s in (1, -1):
-    for i in range(5): jaw.cone((s*0.035, -0.4 - i*0.045, 2.49), (s*0.036, -0.41 - i*0.045, 2.53), 0.009, 'tooth', 4)
+    for i in range(6): jaw.cone((s*0.037, -0.4 - i*0.045, 2.49), (s*0.038, -0.41 - i*0.045, 2.56), 0.01, 'tooth', 4)
+jaw.sphere((0, -0.45, 2.47), (0.035, 0.1, 0.01), 'blood', 6, 4)
 jaw.done()
 
 # =====================================================================================
