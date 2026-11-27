@@ -85,6 +85,7 @@ html,body{height:100%;margin:0;background:var(--night);color:var(--text);overflo
 .film img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#111}
 .film figcaption{padding-top:4px}
 .empty{font-family:var(--f-hud);font-size:20px;color:var(--dim);margin:0}
+#static{position:fixed;inset:0;pointer-events:none;z-index:4;width:100%;height:100%;opacity:.07;mix-blend-mode:normal;filter:blur(1.2px)}
 .vignette{position:fixed;inset:0;pointer-events:none;z-index:4;background:radial-gradient(ellipse at center,transparent 58%,rgba(0,0,0,.5) 100%)}
 #ev{font-size:19px;color:var(--amber);letter-spacing:.06em}
 .paper{width:min(600px,100%);background:var(--paper);color:var(--paper-ink);font-family:var(--f-type);padding:26px 28px 18px;transform:rotate(-.6deg);box-shadow:0 10px 40px rgba(0,0,0,.6);display:grid;gap:12px}
@@ -95,7 +96,7 @@ html,body{height:100%;margin:0;background:var(--night);color:var(--text);overflo
 .film figure.gary{outline:3px solid var(--amber)}
 #grade{position:fixed;inset:0;pointer-events:none;z-index:3}
 #gradeWarm{position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(255,170,90,.10),rgba(255,120,50,.22));mix-blend-mode:soft-light;opacity:0;transition:opacity .2s}
-#gradeCold{position:absolute;inset:0;background:rgba(70,100,150,.22);mix-blend-mode:multiply;opacity:0;transition:opacity .2s}
+#gradeCold{position:absolute;inset:0;background:rgba(2,5,14,.3);opacity:0;transition:opacity .2s}   /* a dark blue veil outside: it can only darken (a blend mode here can't reach the game picture, so it used to show as a grey haze) */
 #frost{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(200,225,255,.35) 80%,rgba(230,242,255,.7) 100%);opacity:0}
 #warm{font-size:19px;letter-spacing:.06em;color:var(--dim)}
 #warm.cold{color:#9fd0ff}
@@ -181,11 +182,12 @@ body.touch #players,body.touch #netStatus{display:none}
   <div class="br" id="speedBox" hidden><div id="speed">0<small>MPH</small></div><div id="gear">D</div></div>
 </div>
 
+<canvas id="static" width="240" height="135" aria-hidden="true"></canvas>
 <div class="screen" id="title">
   <div class="card">
     <div class="kicker">Pine Hollow · population 12 (11?)</div>
     <h1 class="logo">Van <span>Helsing</span></h1>
-    <button class="btn" id="startBtn">Walk to the van</button>
+    <div class="row" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center"><button class="btn" id="startBtn">Walk to the van</button><button class="btn2" id="playBtn">Playground</button></div>
     <div class="mp" id="mpBox" hidden>
       <div class="kicker">Play with friends</div>
       <div class="row"><input id="mpName" maxlength="16" placeholder="Your name" aria-label="Your name"></div>
@@ -255,6 +257,14 @@ body.touch #players,body.touch #netStatus{display:none}
   <div class="paper"><h2 id="noteTitle"></h2><div class="body" id="noteBody"></div><p class="close">E or click to put it down</p></div>
 </div>
 
+<div class="screen" id="test" hidden>
+  <div class="card">
+    <h2 style="font-family:var(--f-type);font-weight:normal;font-size:36px;margin:0">Test panel</h2>
+    <pre id="testState" style="margin:0;background:var(--panel);border:1px solid var(--line);padding:10px 14px;font-family:var(--f-hud);font-size:19px;color:var(--text);white-space:pre-wrap"></pre>
+    <div id="testBtns" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px"></div>
+    <button class="btn" id="testClose">Back (P)</button>
+  </div>
+</div>
 <div class="screen" id="pause" hidden>
   <div class="pause"><h2>Paused</h2><p>Click to keep going</p></div>
 </div>
@@ -278,12 +288,24 @@ const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
 const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
 const TAU = Math.PI*2;
 if (!window.THREE) { const e = $('#err'); e.hidden = false; e.textContent = "The 3D engine didn't load. Check your connection and reload."; return; }
+// PLAYGROUND: flat open ground with the van, garage, lake and camp close together, daylight, and a test panel (P) to spawn monsters
+const PLAY = (() => { try { return /play/.test(location.hash) || localStorage.getItem('vh_mode') === 'play'; } catch (e) { return /play/.test(location.hash); } })();
+function setMode(m) { try { localStorage.setItem('vh_mode', m); } catch (e) {} location.hash = m === 'play' ? 'play' : ''; location.reload(); }
 
 /* ---------------- renderer ---------------- */
+// every "Lambert" (matte) material is lit per pixel instead of per corner, so the flashlight lands where you point it, on walls and monsters too
+{ const Phong = THREE.MeshPhongMaterial;
+  THREE.MeshLambertMaterial = class extends Phong { constructor(p) { super(Object.assign({ specular: 0x000000, shininess: 0 }, p)); } }; }
+{ const c = THREE.ShaderChunk.bsdfs, line = 'if( cutoffDistance > 0.0 && decayExponent > 0.0 ) {';
+  if (c.includes(line)) THREE.ShaderChunk.bsdfs = c.replace(line, 'if ( decayExponent >= 10.0 ) { return 1.0 / ( pow( lightDistance, decayExponent - 10.0 ) + 26.0 ) * pow( saturate( 1.0 - pow( lightDistance / cutoffDistance, 4.0 ) ), 2.0 ); } ' + line); }
+// bright things show through the fog (your flashlight spot far away, lit windows, glowing eyes); dark things still vanish in it
+{ const c = THREE.ShaderChunk.fog_fragment, line = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );';
+  if (c.includes(line)) THREE.ShaderChunk.fog_fragment = c.replace(line, 'float fogLum = dot( gl_FragColor.rgb, vec3( 0.3, 0.59, 0.11 ) ); gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor*( 1.0 - 0.85*smoothstep( 0.03, 0.25, fogLum ) ) );'); }
 const canvas = $('#game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias:true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.setSize(innerWidth, innerHeight, false);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;   // only the flashlight casts shadows
 const SKY = 0x04070d;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(SKY);
@@ -294,6 +316,7 @@ scene.add(camera);
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); });
 
 const lam = (color, extra={}) => new THREE.MeshLambertMaterial(Object.assign({ color }, extra));
+const flat = (color, extra={}) => new THREE.MeshPhongMaterial(Object.assign({ color, specular: 0x000000, shininess: 0 }, extra));   // lit per pixel, so the flashlight shows on big flat ground
 const basic = (color, extra={}) => new THREE.MeshBasicMaterial(Object.assign({ color }, extra));
 function canvasTex(w, h, draw) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -362,29 +385,40 @@ function instanced(name, list, tint) {
   }
 }
 
-const hemi = new THREE.HemisphereLight(0x3a4a68, 0x07090c, 0.16); scene.add(hemi);   // really dark: bring a flashlight
-const moonL = new THREE.DirectionalLight(0x9fb4e0, 0.12); moonL.position.set(-60, 90, -40); scene.add(moonL);
-scene.fog.color.setHex(0x080b11);
+const NIGHT = { hemi: 0.008, moon: 0.008, fog: 0x010203 };   // pitch dark: without the flashlight you only see shapes against the sky
+const hemi = new THREE.HemisphereLight(0x3a4a68, 0x07090c, NIGHT.hemi); scene.add(hemi);
+const moonL = new THREE.DirectionalLight(0x9fb4e0, NIGHT.moon); moonL.position.set(-60, 90, -40); scene.add(moonL);
+scene.fog.color.setHex(NIGHT.fog);
+let SKYU = null, SKY_STARS = [], DAY = false;
+function setDay(on) {
+  DAY = on;
+  hemi.color.setHex(on ? 0xcfe0ff : 0x3a4a68); hemi.groundColor.setHex(on ? 0x4a4a38 : 0x07090c); hemi.intensity = on ? 0.75 : NIGHT.hemi;
+  moonL.color.setHex(on ? 0xfff1dc : 0x9fb4e0); moonL.intensity = on ? 0.85 : NIGHT.moon;
+  const fogC = on ? 0x9fb3c8 : NIGHT.fog; scene.fog.color.setHex(fogC); scene.fog.density = on ? 0.004 : 0.042; scene.background.setHex(on ? 0x9fb3c8 : SKY);
+  if (SKYU) { SKYU.top.value.setHex(on ? 0x3f6fb0 : 0x010204); SKYU.mid.value.setHex(on ? 0x7d9fc8 : 0x03060c); SKYU.hor.value.setHex(fogC); }
+  for (const s of SKY_STARS) s.visible = !on;
+}
 // sky: a gradient dome with a soft glow around the moon
 {
   const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false,
-    uniforms: { top: { value: new THREE.Color(0x010204) }, mid: { value: new THREE.Color(0x03060c) }, hor: { value: new THREE.Color(0x080b11) }, moonDir: { value: V(-150, 140, -300).normalize() } },
+    uniforms: { top: { value: new THREE.Color(0x010204) }, mid: { value: new THREE.Color(0x03060c) }, hor: { value: new THREE.Color(NIGHT.fog) }, moonDir: { value: V(-150, 140, -300).normalize() } },
     vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 moonDir; varying vec3 vDir; void main(){ float h = max(vDir.y, 0.0); vec3 c = mix(hor, mid, smoothstep(0.0, 0.2, h)); c = mix(c, top, smoothstep(0.2, 0.85, h)); float m = max(dot(normalize(vDir), moonDir), 0.0); c += vec3(0.12,0.13,0.17)*pow(m, 40.0) + vec3(0.02,0.025,0.035)*pow(m, 5.0); gl_FragColor = vec4(c, 1.0); }' });
+    fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 moonDir; varying vec3 vDir; void main(){ float h = max(vDir.y, 0.0); vec3 c = mix(hor, mid, smoothstep(0.0, 0.2, h)); c = mix(c, top, smoothstep(0.2, 0.85, h)); float m = max(dot(normalize(vDir), moonDir), 0.0); c += vec3(0.07,0.08,0.1)*pow(m, 40.0) + vec3(0.008,0.01,0.014)*pow(m, 5.0); gl_FragColor = vec4(c, 1.0); }' });
+  SKYU = m.uniforms;
   const sky = new THREE.Mesh(new THREE.SphereGeometry(540, 32, 16), m); sky.renderOrder = -10; sky.frustumCulled = false; scene.add(sky);
   const moon = new THREE.Mesh(new THREE.SphereGeometry(9, 20, 14), basic(0xf1ecdc, { fog:false }));
   moon.position.set(-150, 140, -300); scene.add(moon);
   const pts = [];
   for (let i=0;i<1200;i++){ const a=Math.random()*TAU, y=rand(0.06,1), r=Math.sqrt(1-y*y); pts.push(Math.cos(a)*r*480, y*480, Math.sin(a)*r*480); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color:0xcfd8ff, size:1.4, sizeAttenuation:false, fog:false })));
+  const st1 = new THREE.Points(g, new THREE.PointsMaterial({ color:0xcfd8ff, size:1.4, sizeAttenuation:false, fog:false })); scene.add(st1); SKY_STARS.push(st1, moon);
   const big = [];
   for (let i=0;i<140;i++){ const a=Math.random()*TAU, y=rand(0.15,1), r=Math.sqrt(1-y*y); big.push(Math.cos(a)*r*470, y*470, Math.sin(a)*r*470); }
   const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.Float32BufferAttribute(big, 3));
   var twinkle = new THREE.PointsMaterial({ color:0xffffff, size:2.4, sizeAttenuation:false, fog:false, transparent:true });
-  scene.add(new THREE.Points(g2, twinkle));
+  const st2 = new THREE.Points(g2, twinkle); scene.add(st2); SKY_STARS.push(st2);
   // far-off ridges, as dark silhouettes against the sky
-  for (const [r, base, amp, col] of [[430, 34, 1, 0x0c1526], [370, 18, 0.7, 0x070d18]]) {
+  for (const [r, base, amp, col] of [[430, 34, 1, 0x060a12], [370, 18, 0.7, 0x03050a]]) {
     const pos = [], idx = [], N = 200;
     for (let i = 0; i <= N; i++) { const a = i/N*TAU; const h = base + amp*(22*Math.sin(a*3 + r) + 13*Math.sin(a*7 + 2) + 7*Math.sin(a*17 + r*0.1)); pos.push(Math.cos(a)*r, -4, Math.sin(a)*r, Math.cos(a)*r, Math.max(6, h), Math.sin(a)*r); }
     for (let i = 0; i < N; i++) { const k = i*2; idx.push(k, k+1, k+2, k+1, k+3, k+2); }
@@ -402,6 +436,7 @@ function onRoad(x, z) { return Math.abs(Math.hypot(x, z) - RING_R) < RING_W/2 ||
 const CAMP = { x: Math.cos(2.5)*(RING_R + 17), z: Math.sin(2.5)*(RING_R + 17) };
 const LAKE = { x: Math.cos(4.1)*128, z: Math.sin(4.1)*128, r: 15 };
 const inLake = (x, z) => Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 2;
+if (PLAY) { CAMP.x = 26; CAMP.z = -26; LAKE.x = -32; LAKE.z = -34; }   // playground: a short walk from the garage
 const SIGNS = [
   { x: RING_R + 6.5, z: -12, face: -Math.PI/2, kind: 'town' },
   { x: RING_R - 6.5, z: 16, face: Math.PI/2, kind: 'gary' },
@@ -415,10 +450,19 @@ const LANDMARKS = [
   { model: 'oldcar', a: 3.85, r: RING_R + 9, clear: 6, label: 'abandoned car' },
   { model: 'graveyard', a: 0.25, r: 125, clear: 11, label: 'graveyard' },
   { model: 'mine', a: 5.05, r: 205, clear: 14, label: 'old mine' },
-].map(L => Object.assign(L, { x: Math.cos(L.a)*L.r, z: Math.sin(L.a)*L.r }));
+].filter(() => !PLAY).map(L => Object.assign(L, { x: Math.cos(L.a)*L.r, z: Math.sin(L.a)*L.r }));
 const clearSpots = [{ x: 6, z: 0, r: 44 }, ...LANDMARKS.map(L => ({ x: L.x, z: L.z, r: L.clear })), { x: CAMP.x, z: CAMP.z, r: 8 }, { x: LAKE.x, z: LAKE.z, r: LAKE.r + 4 }, ...SIGNS.map(g => ({ x: g.x, z: g.z, r: 2.5 }))];
 const isClear = (x, z) => clearSpots.every(c => Math.hypot(x - c.x, z - c.z) > c.r);
-{
+if (PLAY) {
+  const grid = canvasTex(256, 256, (g, w, h) => {   // one tile = 8 m, thin lines every 2 m
+    g.fillStyle = '#5d6b55'; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(255,255,255,.12)'; for (let i = 0; i < 4; i++) { g.fillRect(i*64, 0, 2, h); g.fillRect(0, i*64, w, 2); }
+    g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(0, 0, 4, h); g.fillRect(0, 0, w, 4);
+  }).tex;
+  grid.wrapS = grid.wrapT = THREE.RepeatWrapping; grid.repeat.set(900/8, 900/8); grid.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), flat(0xffffff, { map: grid }));
+  ground.rotation.x = -Math.PI/2; scene.add(ground);
+} else {
   const grass = canvasTex(256, 256, (g,w,h) => {
     g.fillStyle = '#1b2515'; g.fillRect(0,0,w,h);
     for (let i=0;i<40;i++){ g.fillStyle = i%2 ? 'rgba(40,52,26,.5)' : 'rgba(16,22,12,.5)'; g.beginPath(); g.arc(Math.random()*w, Math.random()*h, rand(10,40), 0, TAU); g.fill(); }
@@ -426,7 +470,7 @@ const isClear = (x, z) => clearSpots.every(c => Math.hypot(x - c.x, z - c.z) > c
     for (let i=0;i<2600;i++){ g.fillStyle = cols[i%5]; g.fillRect(Math.random()*w, Math.random()*h, rand(1,3), rand(1,5)); }
   }).tex;
   grass.wrapS = grass.wrapT = THREE.RepeatWrapping; grass.repeat.set(110, 110);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), lam(0xffffff, { map:grass }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), flat(0xffffff, { map:grass })); ground.material.color.setScalar(2.4);   // the grass texture is very dark; brighter so it shows in the flashlight (it's still black without it)
   ground.rotation.x = -Math.PI/2; scene.add(ground);
   const dirt = canvasTex(128, 128, (g,w,h) => {
     g.fillStyle = '#4a3d2c'; g.fillRect(0,0,w,h);
@@ -434,14 +478,14 @@ const isClear = (x, z) => clearSpots.every(c => Math.hypot(x - c.x, z - c.z) > c
     g.fillStyle = 'rgba(30,24,16,.5)'; g.fillRect(0, h*0.3, w, 6); g.fillRect(0, h*0.68, w, 6);   // tyre ruts
   }).tex;
   dirt.wrapS = dirt.wrapT = THREE.RepeatWrapping; dirt.repeat.set(40, 2);
-  const ring = new THREE.Mesh(new THREE.RingGeometry(RING_R - RING_W/2, RING_R + RING_W/2, 120, 1), lam(0xffffff, { map:dirt }));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(RING_R - RING_W/2, RING_R + RING_W/2, 120, 1), flat(0xffffff, { map:dirt }));
   ring.rotation.x = -Math.PI/2; ring.position.y = 0.01; scene.add(ring);
   const d2 = dirt.clone(); d2.needsUpdate = true; d2.repeat.set(30, 1);
-  const cross = new THREE.Mesh(new THREE.PlaneGeometry(RING_R*2, 7), lam(0xffffff, { map:d2 }));
+  const cross = new THREE.Mesh(new THREE.PlaneGeometry(RING_R*2, 7), flat(0xffffff, { map:d2 }));
   cross.rotation.x = -Math.PI/2; cross.position.y = 0.012; scene.add(cross);
 }
 const trees = [];
-{
+if (!PLAY) {
   let guard = 0;
   while (trees.length < 680 && guard++ < 40000) {
     const a = Math.random()*TAU, r = Math.sqrt(Math.random())*(WORLD_R - 5);
@@ -557,9 +601,9 @@ function place(name, x, z, rot, opts = {}) {
   }
   return M;
 }
-{
+if (!PLAY) {
   // a paved square for the town
-  const pave = new THREE.Mesh(new THREE.PlaneGeometry(TOWN.x1 - TOWN.x0, TOWN.z1 - TOWN.z0), lam(0x24262a));
+  const pave = new THREE.Mesh(new THREE.PlaneGeometry(TOWN.x1 - TOWN.x0, TOWN.z1 - TOWN.z0), flat(0x24262a));
   pave.rotation.x = -Math.PI/2; pave.position.set((TOWN.x0 + TOWN.x1)/2, 0.014, (TOWN.z0 + TOWN.z1)/2); scene.add(pave);
   for (let x = TOWN.x0 + 2; x < TOWN.x1 - 2; x += 4) { const dash = new THREE.Mesh(new THREE.PlaneGeometry(2, 0.15), lam(0xb8a870)); dash.rotation.x = -Math.PI/2; dash.position.set(x, 0.016, 0); scene.add(dash); }
   // north side faces the street (+z), south side is turned around
@@ -1385,6 +1429,7 @@ const VANPAINT = (() => {
 })();
 
 /* ---------------- state ---------------- */
+const TEST = { god: false, freeze: false };
 const van = { x: 0.75, z: 11.2, heading: 0, speed: 0, steer: 0, spin: 0, door: 0, doorT: 0, rear: 0, rearT: 0, lights: true, dome: true, braking: false, bob: 0, bobV: 0, prevSpeed: 0,
   roll: 0, rollV: 0, pitch: 0, pitchV: 0, heave: 0, heaveV: 0, doorJ: 0, doorJV: 0, idle: 0 };
 const P = { x: RING_R + 0.6, z: REAR + 4.5, y: 0, yaw: 0.06, pitch: -0.05, mode: 'foot', cam: 'seat', dYaw: 0, dPitch: -0.05, chaseYaw: 0, speed: 0,
@@ -1426,7 +1471,7 @@ function initAudio() {
 function tone(f, dur, type='square', vol=0.08, delay=0) {
   if (!AC) return; const t = AC.currentTime + delay;
   const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.value = f;
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t+0.02); g.gain.setValueAtTime(vol, t+dur-0.05); g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t+0.02); g.gain.setValueAtTime(vol, Math.max(t + 0.02, t+dur-0.05)); g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
   o.connect(g); g.connect(master); o.start(t); o.stop(t+dur+0.05);
 }
 function thud(vol=0.4, freq=220) {
@@ -1484,6 +1529,7 @@ addEventListener('keydown', e => {
   if (['Space','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
   keys[e.code] = true;
   if (ui === 'inv' && !e.repeat && ['KeyI', 'Tab', 'Escape'].includes(e.code)) { closeBag(); return; }
+  if (ui === 'test' && !e.repeat && ['KeyP', 'Escape'].includes(e.code)) { closeTest(); return; }
   if (ui === 'note' && !e.repeat && ['KeyE', 'Escape', 'Space', 'Enter'].includes(e.code)) { closeNote(); return; }
   if (e.repeat || ui !== null) return;
   if (/^Digit[1-6]$/.test(e.code) && P.mode === 'foot') { selectItem(+e.code.slice(5) - 1); return; }
@@ -1493,6 +1539,7 @@ addEventListener('keydown', e => {
     case 'KeyI': case 'Tab': openBag(); break;
     case 'KeyN': if (P.mode === 'scope') { P.nv = !P.nv; click(); } break;
     case 'KeyE': interact(); break;
+    case 'KeyP': openTest(); break;
     case 'KeyF': vanAction('dome'); click(); break;
     case 'KeyL': if (P.mode === 'drive') { van.lights = !van.lights; click(); } break;
     case 'KeyH': if (P.mode === 'drive') horn(); break;
@@ -1869,9 +1916,10 @@ const vmItems = {};
 {
   // your flashlight: a glowing disc goes on the front of it
   const f = new THREE.Group(); const fm = buildModel('flash'); f.add(fm.root);
+  fm.root.traverse(o => { if (o.isMesh && o.material.emissive) { o.material = o.material.clone(); o.material.emissive.copy(o.material.color).multiplyScalar(0.045); } });   // you can just make it out in the dark
   const fsz = (CM.models.flash && CM.models.flash.size) || [0.11, 0.24, 0.11];
   const lensM = basic(0x555044); const lens = new THREE.Mesh(new THREE.CircleGeometry(fsz[0]*0.42, 18), lensM); lens.rotation.y = Math.PI; lens.position.z = -fsz[1]/2 - 0.002; f.add(lens);
-  f.userData.lens = lensM; f.rotation.set(0.05, 0.08, 0); vmItems.flash = f;
+  f.userData.lens = lensM; f.rotation.set(0.05, 0.08, 0); f.scale.setScalar(1.6); f.position.set(0.0, -0.02, 0.1); vmItems.flash = f;   // big in your hand, the back end going off the bottom of the screen
   // your camera
   const c = new THREE.Group(); c.add(buildModel('camera').root); c.position.set(-0.06, 0.02, -0.02); c.rotation.set(0.05, 0.12, 0); vmItems.camera = c;
   // your cryptometer: its five windows light up
@@ -1887,9 +1935,14 @@ const vmItems = {};
   const tcm = new THREE.Group(); const tm = buildModel('trailcam').root; tm.rotation.y = Math.PI; tcm.add(tm); tcm.scale.setScalar(0.55); tcm.position.set(0.02, -0.04, 0); tcm.rotation.set(0.2, -0.3, 0); vmItems.trailcam = tcm;
   for (const k in vmItems) { vmItems[k].visible = false; vm.add(vmItems[k]); }
 }
-const torch = new THREE.SpotLight(0xfff1d0, 0, 30, 0.42, 0.45, 1.4);
-torch.position.set(0.2, -0.15, 0); camera.add(torch);
-const torchTarget = new THREE.Object3D(); torchTarget.position.set(0.05, -0.05, -5); camera.add(torchTarget); torch.target = torchTarget;
+// the beam: a bright hot spot in the middle, inside a wider, dimmer ring of spill light
+const torch = new THREE.SpotLight(0xfff4dc, 0, 110, 0.26, 0.3, 11.2);   // fades as 1/(distance^1.2 + 20): never blows out, even on a wall right beside you, and fades far away: right up close it's blinding, far away it's softer (see lights_pars_begin above)
+torch.position.set(0.3, -0.29, -0.68);   // at the lens of the flashlight in your hand, so its light only goes forward, not onto the flashlight itself camera.add(torch);
+const torchSpill = new THREE.SpotLight(0xffe9c4, 0, 70, 0.5, 0.35, 11.2);
+torchSpill.position.copy(torch.position); camera.add(torchSpill);
+torch.castShadow = true; torch.shadow.mapSize.set(1024, 1024); torch.shadow.camera.near = 0.2; torch.shadow.camera.far = 70; torch.shadow.bias = -0.0004; torch.shadow.normalBias = 0.03; torch.shadow.radius = 3;
+
+const torchTarget = new THREE.Object3D(); torchTarget.position.set(0.05, -0.05, -5); camera.add(torchTarget); torch.target = torchTarget; torchSpill.target = torchTarget;
 const photoFlash = new THREE.PointLight(0xffffff, 0, 18, 1.2); camera.add(photoFlash);
 
 function drawHotbar() {
@@ -1919,7 +1972,8 @@ function takePhoto(kind) {
 const shotCanvas = document.createElement('canvas'); shotCanvas.width = 384; shotCanvas.height = 216;
 function grabPhoto(kind) {
   const g = shotCanvas.getContext('2d'), W = canvas.width, H = canvas.height, sw = Math.min(W, H*16/9), sh = sw*9/16;
-  g.drawImage(canvas, (W - sw)/2, (H - sh)/2, sw, sh, 0, 0, 384, 216);
+  g.filter = 'blur(0.6px)'; g.drawImage(canvas, (W - sw)/2, (H - sh)/2, sw, sh, 0, 0, 384, 216); g.filter = 'none';
+  drawStatic(); g.globalAlpha = 0.16; g.filter = 'blur(1px)'; g.drawImage(staticC, 0, 0, 384, 216); g.globalAlpha = 1; g.filter = 'none';   // the photo gets the static too
   if (kind === 'roof cam') { g.fillStyle = '#ff5a4a'; g.font = '16px monospace'; g.fillText('● ROOF CAM', 10, 22); }
   const n = ++photoCount;
   const grade = gradeAll(camera, kind === 'roof cam' ? (P.nv ? 'nv' : 'roof') : 'handheld');
@@ -1928,7 +1982,25 @@ function grabPhoto(kind) {
   const fl = $('#flash'); fl.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => fl.classList.remove('on')));
   if (!grade) toast('Photo #' + n + ' · ' + photos[0].caption.replace(/^#\d+: /, ''));
 }
+// blurry static: grey snow, redrawn every couple of frames at low resolution and blurred up to full screen
+const staticC = $('#static'), staticG = staticC.getContext('2d'), staticImg = staticG.createImageData(staticC.width, staticC.height);
+let staticT = 0;
+function drawStatic() {
+  const d = staticImg.data;
+  for (let i = 0; i < d.length; i += 4) { const v = Math.random()*255 | 0; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+  // a few brighter rolling bands, like an old tape
+  const t = performance.now()/1000, W = staticC.width, H = staticC.height, band = ((t*0.25) % 1)*H | 0;
+  for (let y = band; y < Math.min(H, band + 3); y++) for (let x = 0; x < W; x++) { const i = (y*W + x)*4; d[i] = d[i + 1] = d[i + 2] = Math.min(255, d[i] + 90); }
+  staticG.putImageData(staticImg, 0, 0);
+}
+function updStatic(dt) {
+  const show = ui !== 'title' && P.mode !== 'drive';
+  staticC.hidden = !show; if (!show) return;
+  if ((staticT -= dt) <= 0) { staticT = 1/24; drawStatic(); }
+  staticC.style.opacity = (0.06 + 0.12*clamp((aim - 0.75)/0.25, 0, 1) + (P.mode === 'scope' ? 0.1 : 0) + fearLevel*0.08).toFixed(3);   // stronger through the camera, the roof cam, and when something is near
+}
 function updItems(dt) {
+  updStatic(dt);
   const foot = P.mode === 'foot', id = ITEMS[held].id;
   vm.visible = foot && !P.climb;
   if (P.coffee > 0) P.coffee -= dt;
@@ -1947,7 +2019,8 @@ function updItems(dt) {
   if (aim > 0.5) setText('lensZoom', (72/aimFov).toFixed(1) + 'x'); else aimFov += (72 - aimFov)*Math.min(1, dt*4);
   updCamGhost(foot && id === 'trailcam');
   vm.position.y = -0.27 + Math.sin(bobT*2)*0.008*Math.min(1, P.speed/3);
-  torch.intensity = foot && id === 'flash' && flashOn ? 2.6*(fearLevel > 0.25 && Math.random() < fearLevel*0.35 ? rand(0, 0.3) : 1) : 0;   // it flickers when something is near
+  torch.intensity = foot && id === 'flash' && flashOn ? 150*(fearLevel > 0.25 && Math.random() < fearLevel*0.35 ? rand(0, 0.3) : 1) : 0;   // it flickers when something is near
+  torchSpill.intensity = torch.intensity*0.4;
   $('#fear').style.opacity = P.mode === 'scope' ? 0 : fearLevel*0.9;
   fearLevel = Math.max(0, fearLevel - dt*0.8);
   vmItems.flash.userData.lens.color.setHex(torch.intensity ? 0xfff6dc : 0x555044);
@@ -2311,9 +2384,15 @@ const PEEPERS = [];
   const R = seeded(77), eyeM = basic(0xd8ff7a);
   for (let i = 0; i < 16; i++) {
     let x, z, n = 0; do { const a = R()*TAU, r = RING_R + (R() < 0.5 ? -1 : 1)*(RING_W/2 + 4 + R()*28); x = Math.cos(a)*r; z = Math.sin(a)*r; } while ((inLake(x, z) || !isClear(x, z)) && ++n < 20);
+    if (PLAY) { if (i >= 6) break; x = -4 + (i - 2.5)*3.2; z = -40 + (i % 2)*2.5; }
     const g = buildModel('peeper').root, y = 0.45; g.position.set(x, 0, z); g.scale.setScalar(0.9 + R()*0.5);
     scene.add(g); PEEPERS.push({ g, x, y, z, seed: R()*100, was: false });
   }
+}
+if (PLAY) {   // the bushes the peepers hide in
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color(), list = [];
+  for (let i = 0; i < 10; i++) { q.setFromAxisAngle(V(0, 1, 0), i*2.1); m.compose(V(-4 + (i - 4.5)*2.1, 0, -41.5 + (i % 3)*1.6), q, V(1.3, 1.1, 1.3)); list.push({ m: m.clone() }); }
+  instanced('bush', list, () => () => col.setHSL(0.3, 0.4, 0.12).clone());
 }
 function updPeepers() {
   const t = performance.now()/1000, pl = playerXZ();
@@ -2483,6 +2562,7 @@ function netEvent(k) { if (typeof k === 'string' && k.startsWith('hit:')) applyH
 let hitMark = 0;
 function hurtMe(n, msg) {
   if (hurtCd > 0 || P.hp <= 0) return;
+  if (TEST.god) { toast('(god mode) ' + msg); hurtCd = 1.4; return; }
   hurtCd = 1.4; lastHurt = performance.now()/1000;
   P.hp = Math.max(0, P.hp - n);
   $('#hurt').style.opacity = 0.9; shake = Math.max(shake, 0.6); thud(0.8, 70); thud(0.5, 200);
@@ -2642,8 +2722,10 @@ function updGoalsHUD() {
 
 /* ---------------- warmth: the van is cozy, outside is cold ---------------- */
 let cozy = 0, breathT = 0, freezeT = 0;
-const breath = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(64, 64, (g, w, h) => { const gr = g.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, 'rgba(235,240,250,.8)'); gr.addColorStop(1, 'rgba(235,240,250,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }).tex, transparent: true, depthWrite: false, opacity: 0 }));
-breath.position.set(0, -0.12, -0.5); breath.scale.set(0.35, 0.25, 1); camera.add(breath);
+const breath = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(128, 64, (g, w, h) => {   // a few soft wisps
+  for (const [x, y, r] of [[40, 40, 18], [64, 32, 22], [88, 36, 16], [76, 22, 12]]) { const gr = g.createRadialGradient(x, y, 1, x, y, r); gr.addColorStop(0, 'rgba(235,240,250,.5)'); gr.addColorStop(1, 'rgba(235,240,250,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }
+}).tex, transparent: true, depthWrite: false, opacity: 0, fog: false }));
+breath.position.set(0, -0.3, -0.5); breath.scale.set(0.2, 0.1, 1); camera.add(breath);
 function updWarmth(dt) {
   const l = toLocal(P.x, P.z);
   const inVan = (P.mode === 'foot' && insideVan(l)) || P.mode === 'drive' || P.mode === 'ride' || P.mode === 'sit' || (P.mode === 'scope' && !P.roof);
@@ -2662,8 +2744,8 @@ function updWarmth(dt) {
   $('#warm').classList.toggle('cold', P.warm <= 40);
   // your breath shows outside
   breathT -= dt;
-  if (!inVan && P.mode === 'foot' && breathT <= 0) { breathT = P.warm < 30 ? 1.4 : 2.4; breath.material.opacity = 0.55; }
-  breath.material.opacity = Math.max(0, breath.material.opacity - dt*0.6); breath.position.y = -0.12 + (0.55 - breath.material.opacity)*0.15;
+  if (!inVan && P.mode === 'foot' && breathT <= 0) { breathT = P.warm < 30 ? 1.8 : 3.2; breath.material.opacity = 0.3; }
+  breath.material.opacity = Math.max(0, breath.material.opacity - dt*0.35); const bk = 0.3 - breath.material.opacity; breath.position.y = -0.3 + bk*0.12; breath.scale.set(0.2 + bk*0.5, 0.1 + bk*0.2, 1);
   if (P.warm <= 0) { freezeT -= dt; if (freezeT <= 0) { freezeT = 12; toast('You\'re freezing! Get back to the warm van (or a campfire).'); } shake = Math.max(shake, 0.05); }
   if (AC && windGain) {
     windGain.gain.setTargetAtTime(inVan ? 0.01 : 0.05 + Math.max(0, Math.sin(performance.now()/3100))*0.04, AC.currentTime, 0.4);
@@ -3282,15 +3364,15 @@ for (const sk of SOCKS) addLook(() => sk.g.getWorldPosition(V()), 0.35, 'Pick up
 const townSpot = (x, y, z) => () => V(x, y, z);
 let phoneRingT = 25, phoneRinging = false;
 const PHONE_LINES = ['"...is this the van? ...he\'s behind the diner. He\'s been there all night." *click*', '"Did you find my socks?" (heavy breathing) *click*', 'Just static. Then, very quietly, a moth.', '"Rick? Rick, it\'s Mom. Wear a hat." *click*', '"Don\'t go to the lake." *click*'];
-addLook(townSpot(-10, 1.2, -7.4), 1.0, 'Grab a coffee from the diner', () => { P.coffee = 60; P.warm = Math.min(100, P.warm + 30); toast('☕ "Here you go, hon. Stay out of the woods." You feel warmer, and faster.'); tone(880, 0.05, 'triangle', 0.04); }, { inside: false, world: true, reach: 3 });
-addLook(townSpot(6, 1.0, -10), 1.2, 'Fill up the van', () => toast('The pump says: CLOSED. It\'s 3 AM. The tank is still somehow full.'), { inside: false, world: true, reach: 3.5 });
-addLook(townSpot(26, 1.2, -7.9), 0.8, 'Knock on the store', () => { thud(0.3, 400); setTimeout(() => thud(0.3, 400), 200); toast('A note on the door: BACK IN 5 MIN. It is dated 1987.'); }, { inside: false, world: true, reach: 3 });
-addLook(townSpot(-22.5, 4.6, 8.4), 1.2, 'Read the motel sign', () => toast('MOTEL · VACANCY (always). Room 6\'s light has been on since Tuesday.'), { inside: false, world: true, reach: 6 });
+if (!PLAY) addLook(townSpot(-10, 1.2, -7.4), 1.0, 'Grab a coffee from the diner', () => { P.coffee = 60; P.warm = Math.min(100, P.warm + 30); toast('☕ "Here you go, hon. Stay out of the woods." You feel warmer, and faster.'); tone(880, 0.05, 'triangle', 0.04); }, { inside: false, world: true, reach: 3 });
+if (!PLAY) addLook(townSpot(6, 1.0, -10), 1.2, 'Fill up the van', () => toast('The pump says: CLOSED. It\'s 3 AM. The tank is still somehow full.'), { inside: false, world: true, reach: 3.5 });
+if (!PLAY) addLook(townSpot(26, 1.2, -7.9), 0.8, 'Knock on the store', () => { thud(0.3, 400); setTimeout(() => thud(0.3, 400), 200); toast('A note on the door: BACK IN 5 MIN. It is dated 1987.'); }, { inside: false, world: true, reach: 3 });
+if (!PLAY) addLook(townSpot(-22.5, 4.6, 8.4), 1.2, 'Read the motel sign', () => toast('MOTEL · VACANCY (always). Room 6\'s light has been on since Tuesday.'), { inside: false, world: true, reach: 6 });
 addLook(townSpot(GX0 + 0.07, 1.33, 6.2), 0.35, () => GARAGE.openT ? 'Close the garage door' : 'Open the garage door', () => { setGarageDoor(!GARAGE.openT); click(); }, { inside: false, world: true, reach: 2.6 });
 addLook(townSpot(GX1 - 0.6, 0.8, 7.2), 0.6, () => trapsHeld < TRAP_MAX ? 'Grab more cage traps' : 'Trap crate (your bag is full)', () => { if (trapsHeld < TRAP_MAX) { trapsHeld = TRAP_MAX; drawHotbar(); thud(0.3, 300); toast('You take cage traps until you have ' + TRAP_MAX + '. Press 6 to hold one.'); } else toast('You already have ' + TRAP_MAX + ' traps. That\'s all you can carry.'); }, { inside: false, world: true, reach: 2.8 });
-addLook(townSpot(9, 1.8, 8.4), 2.4, 'Read the HQ door', () => openNote('VAN HELSING HQ', 'Pine Hollow\'s finest (only) paranormal photography team.\n\nTonight\'s job: get proof. Real, not-blurry proof.\nGary, Kevin, the Lake Thing, the peepers. Photograph them all.\n\nTake the van. Stay warm. Use the flash.\nIf they get rough: the crossbow is in your bag (5), the cage traps are in the garage crate (6).\n— Rick'), { inside: false, world: true, reach: 4 });
-addLook(townSpot(-3, 1.3, -6.5), 0.6, () => phoneRinging ? 'Answer the ringing payphone' : 'Pick up the payphone', () => { if (phoneRinging) { phoneRinging = false; phoneRingT = rand(40, 80); toast(pick(PHONE_LINES)); } else { tone(425, 1.2, 'sine', 0.04); toast('Dial tone. Nobody to call. Nobody that would answer, anyway.'); } }, { inside: false, world: true, reach: 2.6 });
-addLook(townSpot(2, 1.5, -6), 0.9, 'Read the notice board', () => openNote('PINE HOLLOW NOTICE BOARD', '· MISSING: Gary. Tall. Answers to "Gary". (We think.)\n· LOST: 14 socks. If found, they will be folded.\n· Bake sale CANCELLED due to moths.\n· Do NOT feed anything in the lake.\n· Peepers are NOT pets. Stop leaving them milk.\n· Night bus discontinued. Driver "saw something".'), { inside: false, world: true, reach: 3 });
+if (!PLAY) addLook(townSpot(9, 1.8, 8.4), 2.4, 'Read the HQ door', () => openNote('VAN HELSING HQ', 'Pine Hollow\'s finest (only) paranormal photography team.\n\nTonight\'s job: get proof. Real, not-blurry proof.\nGary, Kevin, the Lake Thing, the peepers. Photograph them all.\n\nTake the van. Stay warm. Use the flash.\nIf they get rough: the crossbow is in your bag (5), the cage traps are in the garage crate (6).\n— Rick'), { inside: false, world: true, reach: 4 });
+if (!PLAY) addLook(townSpot(-3, 1.3, -6.5), 0.6, () => phoneRinging ? 'Answer the ringing payphone' : 'Pick up the payphone', () => { if (phoneRinging) { phoneRinging = false; phoneRingT = rand(40, 80); toast(pick(PHONE_LINES)); } else { tone(425, 1.2, 'sine', 0.04); toast('Dial tone. Nobody to call. Nobody that would answer, anyway.'); } }, { inside: false, world: true, reach: 2.6 });
+if (!PLAY) addLook(townSpot(2, 1.5, -6), 0.9, 'Read the notice board', () => openNote('PINE HOLLOW NOTICE BOARD', '· MISSING: Gary. Tall. Answers to "Gary". (We think.)\n· LOST: 14 socks. If found, they will be folded.\n· Bake sale CANCELLED due to moths.\n· Do NOT feed anything in the lake.\n· Peepers are NOT pets. Stop leaving them milk.\n· Night bus discontinued. Driver "saw something".'), { inside: false, world: true, reach: 3 });
 const LM_TALK = { cabin: ['Peek through the cabin window', () => openNote('THE OLD CABIN', 'The door is nailed shut. From the INSIDE.\nThrough the window: a table set for two. One plate. One very tall chair.\nOn the wall, in moss: "THANK YOU FOR THE SOCKS"')],
   radiotower: ['Listen at the radio hut', () => { toast('...seven... three... GARY... nine... *static* ...the moth is listening...'); }],
   lookout: ['Read the plaque', () => toast('FIRE LOOKOUT, 1962. Abandoned 1963. Ranger\'s last log: "Lights in the lake again."')],
@@ -3374,14 +3456,16 @@ function frame(now) {
     updHUD(dt);
     drawTV(dt);
     updItems(dt);
-    updGary(dt); updKevin(dt); updLake(dt); updPeepers();
+    if (!TEST.freeze) { updGary(dt); updKevin(dt); updLake(dt); } updPeepers();
+    if (TEST.god) { P.hp = 100; P.warm = 100; }
+    updTest();
     updCombat(dt); updGarage(dt); updCurtains(dt); updDeskPhone(dt);
     updTrailCams(dt);
     updFeeds(dt);
     updWorldFx(dt);
     updWarmth(dt);
   } else if (ui !== 'title') {           // paused or reading: the world (and your friends) keep going
-    updVan(dt); updGary(dt); updKevin(dt); updLake(dt); updWorldFx(dt); updCombat(dt); updGarage(dt); updCurtains(dt); updDeskPhone(dt);
+    updVan(dt); if (!TEST.freeze) { updGary(dt); updKevin(dt); updLake(dt); } updWorldFx(dt); if (ui === 'test') updTest(); updCombat(dt); updGarage(dt); updCurtains(dt); updDeskPhone(dt);
   } else if (ui === 'title') {
     updWorldFx(dt);
     titleT += dt;
@@ -3453,12 +3537,82 @@ function updTouch() {
   ['tB1', 'tB2', 'tB3', 'tB4', 'tB5'].forEach((bid, i) => { const b = $('#' + bid), d = sets[i]; b.hidden = !d; if (d) { b.dataset.a = d[0]; b.textContent = d[1]; b.style.whiteSpace = 'pre'; } });
   $('#tLights').hidden = P.mode === 'scope';
 }
+/* ---------------- test panel (P): spawn monsters, god mode, teleport. The playground opens with daylight ---------------- */
+function fwdSpot(d) { const pl = playerXZ(), f = V(); camera.getWorldDirection(f); f.y = 0; if (f.lengthSq() < 1e-4) f.set(0, 0, -1); f.normalize(); return { x: pl.x + f.x*d, z: pl.z + f.z*d }; }
+function faceMe(m) { const pl = playerXZ(); m.yaw = Math.atan2(pl.x - m.x, pl.z - m.z); }
+function tp(x, z, msg) {
+  if (P.mode !== 'foot') { toast('Get out of the van first (E), then teleport.'); return; }
+  Object.assign(P, { x, z, y: 0, roof: false, climb: null, falling: false, vy: 0 }); toast(msg);
+}
+const TEST_ACTIONS = {
+  gary:     ['Gary, watching you', () => { const s = fwdSpot(16); Object.assign(gary, s, { state: 'watch', t: 20, vis: true, noticed: false }); faceMe(gary); gary.g.visible = true; mhp.gary = HP.gary; }],
+  garyrun:  ['Gary, charging at you', () => { const s = fwdSpot(24); Object.assign(gary, s, { state: 'charge', t: 6, vis: true, noticed: true }); faceMe(gary); gary.g.visible = true; mhp.gary = HP.gary; }],
+  kevin:    ['Kevin the moth', () => { const s = fwdSpot(18); Object.assign(kevin, s, { y: 6, state: 'seek', t: 60, vis: true }); kevin.g.visible = true; mhp.kevin = HP.kevin; }],
+  lake:     ['Lake Thing (takes you there)', () => { tp(LAKE.x, LAKE.z + LAKE.r + 4, 'At the lake. Watch the water.'); Object.assign(lakeThing, { x: LAKE.x, z: LAKE.z, state: 'rising' }); mhp.lake = HP.lake; }],
+  peepers:  ['Peepers (takes you there)', () => tp(-4, -32, 'The peepers are in the bushes ahead. Walk up close.')],
+  away:     ['Send every monster away', () => { Object.assign(gary, { state: 'away', t: 30 }); Object.assign(kevin, { state: 'away', t: 40 }); if (lakeThing.state !== 'under') lakeThing.state = 'sinking'; }],
+  freeze:   [() => TEST.freeze ? 'Unfreeze monsters' : 'Freeze monsters', () => { TEST.freeze = !TEST.freeze; }],
+  god:      [() => TEST.god ? 'God mode: ON' : 'God mode: off', () => { TEST.god = !TEST.god; }],
+  refill:   ['Heal, warm up, refill traps', () => { P.hp = 100; P.warm = 100; trapsHeld = TRAP_MAX; drawHotbar(); }],
+  day:      [() => DAY ? 'Make it night' : 'Make it day', () => setDay(!DAY)],
+  phone:    ['Ring the van phone', () => { deskRingT = 0; }],
+  tpvan:    ['Teleport: by the van', () => { const w = toWorld(0, REAR + 2.5); tp(w.x, w.z, 'Behind the van.'); }],
+  tpcamp:   ['Teleport: the campsite', () => tp(CAMP.x + 4, CAMP.z + 4, 'At the campsite.')],
+  mode:     [PLAY ? 'Leave the playground (Pine Hollow)' : 'Go to the playground', () => setMode(PLAY ? 'game' : 'play')],
+};
+function openTest() {
+  ui = 'test'; if (document.pointerLockElement) document.exitPointerLock();
+  drawTest(); testT = 0; updTest(); $('#test').hidden = false; $('#testClose').focus();
+}
+function closeTest() { $('#test').hidden = true; ui = null; lock(true); canvas.focus(); }
+function drawTest() {
+  $('#testBtns').innerHTML = Object.entries(TEST_ACTIONS).map(([k, [label]]) => `<button class="btn2" data-k="${k}">${typeof label === 'function' ? label() : label}</button>`).join('');
+}
+$('#testBtns').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const a = TEST_ACTIONS[b.dataset.k]; if (!a) return;
+  a[1](); drawTest(); try { click(); } catch (e) {}
+  if (!['freeze', 'god', 'day', 'mode'].includes(b.dataset.k)) closeTest();
+});
+$('#testClose').addEventListener('click', closeTest);
+let testT = 0;
+function updTest() {
+  if (ui !== 'test' || (testT -= 1/60) > 0) return; testT = 0.3;
+  const pl = playerXZ(), d = m => Math.round(Math.hypot(m.x - pl.x, m.z - pl.z)) + ' m';
+  $('#testState').textContent = [
+    'Gary: ' + gary.state + (gary.vis ? ' · ' + d(gary) : '') + ' · hits left ' + mhp.gary,
+    'Kevin: ' + kevin.state + (kevin.vis ? ' · ' + d(kevin) : '') + ' · hits left ' + mhp.kevin,
+    'Lake Thing: ' + lakeThing.state + ' · ' + d(lakeThing) + ' · hits left ' + mhp.lake,
+    'You: ' + Math.round(P.hp) + ' health · ' + Math.round(P.warm) + ' warm · ' + trapsHeld + ' traps · at ' + Math.round(pl.x) + ', ' + Math.round(pl.z),
+  ].join('\n');
+}
+if (PLAY) {
+  setDay(true);
+  $('#startBtn').textContent = 'Start the playground';
+  $('#playBtn').textContent = 'Back to Pine Hollow';
+  document.querySelector('#title .kicker').textContent = 'Playground · test everything';
+  $('#startBtn').addEventListener('click', () => setTimeout(() => toast('Playground. Press P for the test panel: spawn monsters, god mode, day and night.'), 300));
+}
+$('#playBtn').addEventListener('click', () => setMode(PLAY ? 'game' : 'play'));
 $('#startBtn').addEventListener('click', () => {
   if (TOUCH) { try { const el = document.documentElement, r = (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el); if (r && r.catch) r.catch(() => {}); } catch (e) {} }   // full screen on phones, if the browser allows it
   $('#title').hidden = true; $('#hud').hidden = false; ui = null;
   initAudio(); lock(true); canvas.focus();
 });
-window.__vanDebug = { answerDeskPhone, get deskPhone() { return deskPhone; }, setRing: () => { deskRingT = 0; }, CURTAINS, cabCurtain, doorCurtains, setCurtain, knockedOut, GARAGE, TRAPS, TRAPPED, KO, applyHit, shoot, placeTrap, mhp, hurtMe, get trapsHeld() { return trapsHeld; }, aimInfo: () => [aim, aimHeld, aimShot, aimHold, held, pendingPhoto], van, P, interact, keys, rearDoors, photos, gary, kevin, lakeThing, PEEPERS, SOCKS, BEST, NET, LAKE, camp, TRAILCAMS, TC: () => TRAILCAMS, placeTrailCam, makeTrailCam, LOOK, lookTarget, garyFlee, tvObj: () => tv, useItem, selectItem, LAD, get held() { return held; } };
+function setShadows() {
+  const own = new Set(); camera.traverse(o => own.add(o));
+  scene.traverse(o => {
+    if (!(o.isMesh || o.isInstancedMesh) || own.has(o)) return;
+    const ms = Array.isArray(o.material) ? o.material : [o.material];
+    const lit = ms.every(m => m && (m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshStandardMaterial) && !m.transparent);
+    if (!lit) return;
+    const g = o.geometry; if (g && !g.boundingSphere) g.computeBoundingSphere();
+    o.receiveShadow = true;
+    o.castShadow = !(g && g.boundingSphere && g.boundingSphere.radius > 120);   // the ground only catches shadows
+  });
+}
+setShadows();
+window.__vanDebug = { scene, torch, torchSpill, answerDeskPhone, get deskPhone() { return deskPhone; }, setRing: () => { deskRingT = 0; }, CURTAINS, cabCurtain, doorCurtains, setCurtain, knockedOut, GARAGE, TRAPS, TRAPPED, KO, applyHit, shoot, placeTrap, mhp, hurtMe, get trapsHeld() { return trapsHeld; }, aimInfo: () => [aim, aimHeld, aimShot, aimHold, held, pendingPhoto], van, P, interact, keys, rearDoors, photos, gary, kevin, lakeThing, PEEPERS, SOCKS, BEST, NET, LAKE, camp, TRAILCAMS, TC: () => TRAILCAMS, placeTrailCam, makeTrailCam, LOOK, lookTarget, garyFlee, tvObj: () => tv, useItem, selectItem, LAD, get held() { return held; } };
 requestAnimationFrame(frame);
 })();
 </script>

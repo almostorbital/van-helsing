@@ -1,4 +1,4 @@
-# Turns the held-item models (Downloads/flashlight.blend, the Nikon zip or camera.blend, cryptometer.blend), your tyre (TIRE.blend) and your roof camera (roof camera.blend) into models/items.js.
+# Turns the held-item models (Downloads/flashlight.blend, trail camera.blend, the Nikon zip or camera.blend, cryptometer.blend), your tyre (TIRE.blend) and your roof camera (roof camera.blend) into models/items.js.
 # Your files are only read. Each model is simplified (they're very detailed), turned to face forward in your hand,
 # and scaled to real size. Run it again after you change one:
 #   "C:\Program Files\Blender Foundation\Blender 4.4\blender.exe" --background --python blender/use_items.py
@@ -9,13 +9,21 @@ DL = os.path.join(os.path.expanduser('~'), 'Downloads')
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'models', 'items.js')
 # file, game name, which way the front points in your file (turned to face away from you), real length in metres, colour
 ITEMS = [
-    ('flashlight.blend', 'flash', 'Y', 0.24, '#2b2e33'),     # the light end points +Y
+    ('flashlight.blend', 'flash', '-Y', 0.24, '#2b2e33'),    # the light end points -Y; keeps your colours (see KEEP_COLOURS)
     # the Nikon D7100 from Blend Swap (CC0, by swmo), straight out of its zip: just the body and lens; the lens points +Y
     ('Nikon D7100 SLR Camera  Nikkor 50mm 1.8D Lens.zip/NikonD7100.blend', 'camera', 'Y', 0.15, '#1a1a1c', ('D7100', 'Nikkor50mm1.8D')),
     ('camera.blend', 'camera', 'X', 0.15, '#1f2023'),        # your own camera, if the Nikon isn't there; the lens points +X
     ('cryptometer.blend', 'emf', '-X', 0.2, '#c9a24a'),      # the bar windows face +X: turned toward you
 ]
 TARGET_TRIS = 3500
+KEEP_COLOURS = {'flash'}   # these keep each of your materials with its own colour (from the Base Color in your file)
+def base_colour(m):
+    c = m.diffuse_color[:3] if m else (0.5, 0.5, 0.5)
+    if m and m.use_nodes:
+        for n in m.node_tree.nodes:
+            if n.type == 'BSDF_PRINCIPLED': c = n.inputs['Base Color'].default_value[:3]
+    s = lambda v: round(255*(1.055*max(v, 0)**(1/2.4) - 0.055 if v > 0.0031308 else 12.92*v))   # linear -> sRGB
+    return '#%02x%02x%02x' % tuple(min(255, max(0, s(v))) for v in c)
 G = lambda v: (v[0], v[2], -v[1])                           # Blender (x, y, z) -> game (x, z, -y)
 
 out = {'materials': {}, 'models': {}}
@@ -31,10 +39,17 @@ for fname, name, front, length, colour, *only in ITEMS:
         if not os.path.exists(path): print('MISSING', path); continue
     bpy.ops.wm.open_mainfile(filepath=path)
     meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH' and (not only or o.name in only[0])]
-    bm = bmesh.new()
+    bm = bmesh.new(); mat_names = []
     for o in meshes:
         tmp = bmesh.new(); tmp.from_mesh(o.data); tmp.transform(o.matrix_world)
+        ids = []
+        for m in o.data.materials:
+            nm = m.name if m else ''
+            if nm not in mat_names: mat_names.append(nm)
+            ids.append(mat_names.index(nm))
+        for f in tmp.faces: f.material_index = ids[f.material_index] if ids else 0
         me = bpy.data.meshes.new('t'); tmp.to_mesh(me); tmp.free(); bm.from_mesh(me)
+    src_cols = {nm: base_colour(bpy.data.materials.get(nm)) for nm in mat_names}
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
     # simplify with Blender's own decimate
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
@@ -44,7 +59,7 @@ for fname, name, front, length, colour, *only in ITEMS:
         md = ob.modifiers.new('simplify', 'DECIMATE'); md.ratio = TARGET_TRIS/tris
     dg = bpy.context.evaluated_depsgraph_get(); ev = ob.evaluated_get(dg); em = ev.to_mesh()
     # face forward: the front direction becomes Blender +Y (which is the game's -Z, away from you)
-    rot = {'Y': Matrix.Identity(4), 'X': Matrix.Rotation(math.pi/2, 4, 'Z'), '-X': Matrix.Rotation(-math.pi/2, 4, 'Z')}[front]
+    rot = {'Y': Matrix.Identity(4), '-Y': Matrix.Rotation(math.pi, 4, 'Z'), 'X': Matrix.Rotation(math.pi/2, 4, 'Z'), '-X': Matrix.Rotation(-math.pi/2, 4, 'Z')}[front]
     em.transform(rot)
     xs = [v.co for v in em.vertices]
     lo = [min(v[i] for v in xs) for i in range(3)]; hi = [max(v[i] for v in xs) for i in range(3)]
@@ -53,20 +68,23 @@ for fname, name, front, length, colour, *only in ITEMS:
     em.transform(Matrix.Scale(k, 4) @ Matrix.Translation([-c for c in centre]))
     for p in em.polygons: p.use_smooth = True
     em.calc_loop_triangles(); nrm = em.corner_normals
-    P = {'p': [], 'n': [], 'i': []}; seen = {}
+    keep = name in KEEP_COLOURS and len(mat_names) > 1
+    parts = {}
     for tri in em.loop_triangles:
+        mn = name + '_' + ''.join(ch if ch.isalnum() else '_' for ch in mat_names[tri.material_index].lower()).strip('_') if keep else name + '_body'
+        P, seen = parts.setdefault(mn, ({'p': [], 'n': [], 'i': []}, {}))
+        if keep: out['materials'][mn] = {'c': src_cols[mat_names[tri.material_index]], 'e': 0}
         for li in tri.loops:
             v = em.vertices[em.loops[li].vertex_index].co; n = nrm[li].vector
             key = (round(v.x, 4), round(v.y, 4), round(v.z, 4), round(n.x, 2), round(n.y, 2), round(n.z, 2))
             if key not in seen:
                 seen[key] = len(P['p'])//3; P['p'] += [round(c, 4) for c in G(key[:3])]; P['n'] += [round(c, 2) for c in G(key[3:])]
             P['i'].append(seen[key])
-    mat = name + '_body'
-    out['materials'][mat] = {'c': colour, 'e': 0}
+    if not keep: out['materials'][name + '_body'] = {'c': colour, 'e': 0}
     gb = [G(lo), G(hi)]
-    out['models'][name] = {'nodes': [{'name': name, 'parent': None, 'pos': [0, 0, 0], 'parts': {mat: P}}], 'anchors': {},
+    out['models'][name] = {'nodes': [{'name': name, 'parent': None, 'pos': [0, 0, 0], 'parts': {mn: P for mn, (P, _) in parts.items()}}], 'anchors': {},
                            'size': [round(abs(hi[i] - lo[i])*k, 4) for i in range(3)]}
-    print('ITEM', name, tris, '->', len(P['i'])//3, 'tris', 'size', out['models'][name]['size'])
+    print('ITEM', name, tris, '->', sum(len(P['i']) for P, _ in parts.values())//3, 'tris', 'size', out['models'][name]['size'], {k: out['materials'][k]['c'] for k in parts})
 
 # YOUR tyre (Downloads/TIRE.blend) becomes the van's four wheels. In your file the axle runs along Y and the rim faces -Y;
 # here it's turned so the rim faces outward (+X), scaled to 0.86 m across, and split into rubber and steel by distance from the axle.
@@ -164,6 +182,34 @@ if os.path.exists(ROOFCAM):
         'size': [round((head_hi[0] - head_lo[0]), 4), ROOFCAM_HEIGHT, round(head_hi[1] - head_lo[1], 4)],
         'head_box': [[round(q, 4) for q in G([head_lo[0], head_lo[1], head_lo[2] - pivot[2]])], [round(q, 4) for q in G([head_hi[0], head_hi[1], head_hi[2] - pivot[2]])]]}
     print('ROOFCAM', {m: len(p['i'])//3 for n in out['models']['roofcam']['nodes'] for m, p in n['parts'].items()}, 'pivot', pivot, 'anchors', out['models']['roofcam']['anchors'], 'size', out['models']['roofcam']['size'])
+# YOUR trail camera (Downloads/"trail camera.blend") replaces the made-up one: the ones you strap to trees, carry, and see on the map.
+# In your file the lens (the cylinder) points -Y, like the old one, and the box has a short mounting post under it.
+# Scaled so the camera box is 18 cm tall, centred on the box; the box is camo, the post dark, the cylinder the lens.
+TRAILCAM = os.path.join(DL, 'trail camera.blend')
+TRAILCAM_HEAD = 0.18
+if os.path.exists(TRAILCAM):
+    bpy.ops.wm.open_mainfile(filepath=TRAILCAM)
+    dg = bpy.context.evaluated_depsgraph_get(); bm = bmesh.new()
+    for o in [o for o in bpy.context.scene.objects if o.type == 'MESH']:
+        me = o.evaluated_get(dg).to_mesh(); me.transform(o.matrix_world)
+        t = bmesh.new(); t.from_mesh(me)
+        for f in t.faces: f.material_index = 2 if o.name.lower().startswith('cylinder') else 0
+        m2 = bpy.data.meshes.new('t'); t.to_mesh(m2); t.free(); bm.from_mesh(m2)
+    wide = max(abs(v.co.x) for v in bm.verts)
+    head = [v.co for v in bm.verts if abs(v.co.x) > 0.5*wide]          # the post is thin; the box is the wide part
+    hlo = [min(v[i] for v in head) for i in range(3)]; hhi = [max(v[i] for v in head) for i in range(3)]
+    for f in bm.faces:
+        if f.material_index == 0 and all(v.co.z < hlo[2] + 1e-3 for v in f.verts): f.material_index = 1   # the post
+    k = TRAILCAM_HEAD/(hhi[2] - hlo[2])
+    bm.transform(Matrix.Scale(k, 4) @ Matrix.Translation([-(hlo[i] + hhi[i])/2 for i in range(3)]))
+    for f in bm.faces: f.smooth = True
+    for e in bm.edges: e.smooth = len(e.link_faces) == 2 and e.calc_face_angle(math.pi) < math.radians(35)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    lo = [min(v.co[i] for v in bm.verts) for i in range(3)]; hi = [max(v.co[i] for v in bm.verts) for i in range(3)]
+    me = bpy.data.meshes.new('trailcam'); bm.to_mesh(me); bm.free()
+    out['models']['trailcam'] = {'nodes': [{'name': 'trailcam', 'parent': None, 'pos': [0, 0, 0], 'parts': tris_by_material(me, ['camo', 'camodark', 'lens'])}], 'anchors': {},
+                                 'size': [round(hi[i] - lo[i], 4) for i in (0, 2, 1)]}
+    print('TRAILCAM', {m: len(p['i'])//3 for m, p in out['models']['trailcam']['nodes'][0]['parts'].items()}, 'size', out['models']['trailcam']['size'], 'bottom', round(lo[2], 3))
 # the desk phone from Blend Swap (Downloads/Phone.zip, CC0): sits on the counter in the van and rings with tips
 PHONE_ZIP = os.path.join(DL, 'Phone.zip')
 if os.path.exists(PHONE_ZIP):

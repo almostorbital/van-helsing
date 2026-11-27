@@ -30,6 +30,13 @@ for f in bm.faces:
     if f.material_index == 1: scr += f.normal*f.calc_area()
 bm.transform(Matrix.Rotation(-math.atan2(scr.y, scr.x), 4, 'Z'))
 bm.normal_update()
+# square it up: the front of the case (the big flat faces pointing roughly +X) should face exactly +X
+for _ in range(3):
+    fr = Vector()
+    for f in bm.faces:
+        if f.normal.x > 0.8: fr += f.normal*f.calc_area()
+    bm.transform(Matrix.Rotation(-math.atan2(fr.y, fr.x), 4, 'Z')); bm.normal_update()
+print('FRONT', [round(x, 3) for x in fr.normalized()])
 for f in bm.faces:   # only the glass facing the front is the screen (a little side piece uses the same material)
     if f.material_index == 1 and f.normal.x < 0.5: f.material_index = 0
 lo = Vector([min(v.co[i] for v in bm.verts) for i in range(3)]); hi = Vector([max(v.co[i] for v in bm.verts) for i in range(3)])

@@ -15,6 +15,16 @@ OUT = os.path.join(os.path.expanduser('~'), 'Downloads', 'truck AI.blend')
 # Each of your vans, newest first; the first one found is used. The numbers say how it's turned, scaled and placed,
 # and where its windshield, cab window and dashboard end up (all in the finished van's metres).
 VANS = [
+    dict(only_when_asked=True, file='commer shell.blend',   # the Commer Walk-Thru van, made into a body by make_commer_shell.py
+         k=1, move=(0, 0, 0), solid=0.04, roofz=2.405, ri=2.405,
+         ws=(2.85, 0.475, 1.4), glass_z=(1.1, 2.1), own_front=True, own_glass=True, bare=True, ready_doors=True, keep_post=True,
+         inside_z=1.0,                 # (1.0: same heights, but still slide things in off its rounded roof edges)
+         arches=(2.816, -1.408),       # where its wheels are
+         side_doorways=[(1.05, 2.25)], # its open walk-thru doorways, both sides
+         mats={'BODY': 'vehicle body', 'GLASS': 'window', 'HEAD LIGHT': 'LIGHT', 'TAIL': 'TAIL LIGHTS', 'MARKER': 'marker',
+               'CHROME': 'chrome', 'GRILLE': 'grille', 'TRIM': 'trim'},
+         door_outer=None, post_x=0.1, arch_x=1.2, mirror_y=2.6, wiper_z=1.2, roof_marker_y=0.5, stripe_end=2.0,
+         cab_glass=(2.3, 3.0, 1.1, 2.1), dash=(2.8, 3.0), hatch=None, ladder_x=0.0),   # dash well forward, so the seats clear the doorways
     dict(file='van for game smooth.blend',
          k=1.25 / 0.882, move=(0, 0.4345, 0.2433),  # walls at x = +-1.25, back wall at y = -3.1, floor at z = 0
          solid=0.06,                 # your walls are single sheets: give them (and the doors) 6 cm of thickness
@@ -43,7 +53,7 @@ VANS = [
          door_outer=None, post_x=0.1, arch_x=1.2, mirror_y=2.6, wiper_z=1.15, roof_marker_y=0.5, stripe_end=2.0,
          cab_glass=(1.0, 2.1, 1.0, 1.85), dash=(2.1, 2.75), hatch=None, ladder_x=-0.1),
 ]
-V = next((v for v in VANS if os.path.exists(os.path.join(os.path.expanduser('~'), 'Downloads', v['file']))), None)
+V = next((v for v in VANS if not v.get('only_when_asked') and os.path.exists(os.path.join(os.path.expanduser('~'), 'Downloads', v['file']))), None)
 SHELL = V is not None
 SHELL_FILE = os.path.join(os.path.expanduser('~'), 'Downloads', V['file']) if SHELL else None
 OWN_FRONT = SHELL and V['own_front']
@@ -638,6 +648,10 @@ if os.path.exists(TV_FILE):
             o.scale = [v * sz for v in base.scale]
             o.rotation_euler = (0, 0, math.pi)              # screen faces into the van
             o.location = (min(0.97 if width < 0.8 else 0.95, 1.17 - base.dimensions.x * sz / 2), y, 0.8 - lo_z * sz)   # a deep TV backs up to the wall
+
+# walk-thru doorways in the sides (the game lets you walk through these)
+for y0, y1 in (V.get('side_doorways') or []) if SHELL else []:
+    for sx in (-1, 1): box('cut side doorway %s' % ('L' if sx < 0 else 'R'), *sorted((sx*1.05, sx*1.5)), y0, y1, 0, 2.2, 'trim')
 
 # a lower van: squash the inside down to fit under its roof (V['inside_z'] = how much)
 IZ = V.get('inside_z') if SHELL else None
