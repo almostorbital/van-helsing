@@ -3145,6 +3145,72 @@ const local = (x, y, z) => () => VAN.localToWorld(V(x, y, z));
 const centre = B => [(B.x0 + B.x1)/2, (B.y0 + B.y1)/2, (B.z0 + B.z1)/2];
 function addLook(pos, r, label, act, opt = {}) { LOOK.push(Object.assign({ pos, r, label: typeof label === 'function' ? label : () => label, act, inside: true, reach: 2.3 }, opt)); }
 const FRIDGE = [-IW + 0.27, FLOOR_Y + 0.45, REAR - 0.42];
+// ---- curtains: over the back-door windows and across the back of the cab. Look at one and press E ----
+const CURTAINS = [];
+const curtainTex = canvasTex(128, 256, (g, w, h) => {
+  g.fillStyle = '#b5652a'; g.fillRect(0, 0, w, h);                                    // burnt orange
+  for (const [x, cw, col] of [[0, 18, '#7a3f1c'], [26, 6, '#d9a441'], [40, 14, '#8c4a20'], [64, 18, '#7a3f1c'], [90, 6, '#d9a441'], [104, 14, '#8c4a20']]) { g.fillStyle = col; g.fillRect(x, 0, cw, h); }
+  for (let y = 16; y < h; y += 48) for (const x of [33, 97]) {                         // little mustard flowers down the stripes
+    g.fillStyle = '#e8c15a'; for (let k = 0; k < 5; k++) { const a = k*Math.PI*0.4; g.beginPath(); g.arc(x + Math.cos(a)*5, y + Math.sin(a)*5, 3.4, 0, 7); g.fill(); }
+    g.fillStyle = '#5a2a12'; g.beginPath(); g.arc(x, y, 2.4, 0, 7); g.fill();
+  }
+  g.fillStyle = 'rgba(40,18,6,0.35)'; g.fillRect(0, h - 10, w, 10);                    // darker hem
+});
+curtainTex.tex.wrapS = curtainTex.tex.wrapT = THREE.RepeatWrapping;
+const curtainMat = new THREE.MeshLambertMaterial({ map: curtainTex.tex, side: THREE.DoubleSide });
+const rodMat = new THREE.MeshLambertMaterial({ color: 0x8a6a3a });
+// one curtain: two panels hanging from a rod, each fixed at its outer edge. Open, they bunch up at the sides
+function makeCurtain(parent, cx, top, cz, W, H, open) {
+  const C = { panels: [], open, t: open ? 1 : 0 };
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, W + 0.08, 8), rodMat);
+  rod.rotation.z = Math.PI/2; rod.position.set(cx, top + 0.015, cz); parent.add(rod);
+  for (const s of [-1, 1]) {
+    const pw = W/2 + 0.02, folds = Math.max(4, Math.round(pw/0.07));
+    const geo = new THREE.PlaneGeometry(1, H, folds*4, 2), pos = geo.attributes.position, uv = geo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      const u = pos.getX(i) + 0.5;                                                      // 0 at the fixed edge, 1 at the loose edge
+      pos.setX(i, -s*u); pos.setZ(i, Math.sin(u*folds*Math.PI*2)*0.018);
+      uv.setX(i, u*pw/0.5); uv.setY(i, uv.getY(i)*H/1.0);
+    }
+    geo.computeVertexNormals();
+    const pivot = new THREE.Group(); pivot.position.set(cx + s*W/2, top - H/2, cz); parent.add(pivot);
+    const m = new THREE.Mesh(geo, curtainMat); pivot.add(m); pivot.userData.pw = pw;
+    C.panels.push(pivot);
+  }
+  CURTAINS.push(C); setCurtain(C, open, true);
+  return C;
+}
+function setCurtain(C, open, now) { C.open = open; if (now) C.t = open ? 1 : 0; }
+function updCurtains(dt) {
+  for (const C of CURTAINS) {
+    C.t += Math.sign((C.open ? 1 : 0) - C.t)*Math.min(Math.abs((C.open ? 1 : 0) - C.t), dt*2.5);
+    const e = C.t*C.t*(3 - 2*C.t);
+    for (const p of C.panels) { p.scale.x = p.userData.pw*(1 - e*0.8); p.scale.z = 1 + e*1.6; }   // bunched up, the folds get deeper
+  }
+}
+// the back-door windows, on the inside of each door (they swing with it)
+const doorCurtains = [];
+for (const [i, D] of rearDoors.entries()) {
+  const TD = TM.doors.slice().sort((a, b) => a.side - b.side)[i], wa = TD.tris.window, vb = TD.tris['vehicle body'] || [];
+  if (!wa) continue;
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, zi = 1e9;
+  for (let j = 0; j < wa.length; j += 3) { x0 = Math.min(x0, wa[j]*S); x1 = Math.max(x1, wa[j]*S); y0 = Math.min(y0, wa[j+1]*S); y1 = Math.max(y1, wa[j+1]*S); }
+  for (let j = 0; j < vb.length; j += 3) { const x = vb[j]*S, y = vb[j+1]*S; if (x > x0 - 0.1 && x < x1 + 0.1 && y > y0 - 0.1 && y < y1 + 0.1) zi = Math.min(zi, vb[j+2]*S); }
+  if (zi > 1e8) zi = 0;
+  doorCurtains.push(makeCurtain(D.pivot, (x0 + x1)/2, y1 + 0.06, zi - 0.035, x1 - x0 + 0.12, y1 - y0 + 0.16, false));
+}
+// across the back of the cab, just in front of the shelves; open (pushed to the walls) to start with
+const CAB_CURTAIN_Z = (() => { const sh = partBox('shelf'); return sh ? sh.z0 - 0.06 : SEAT_Z + 0.55; })();
+const cabCurtain = makeCurtain(VAN, 0, ROOF - 0.12, CAB_CURTAIN_Z, IW*2 - 0.04, ROOF - 0.12 - FLOOR_Y - 0.02, true);
+for (const [i, D] of rearDoors.entries()) {
+  if (!doorCurtains[i]) continue;
+  const c = doorCurtains[i];
+  addLook(() => { const a = c.panels[0].getWorldPosition(new THREE.Vector3()), b = c.panels[1].getWorldPosition(new THREE.Vector3()); return a.add(b).multiplyScalar(0.5); }, 0.35,
+    () => doorCurtains.some(k => !k.open) ? 'Open the back curtains' : 'Close the back curtains',
+    () => { const o = doorCurtains.some(k => !k.open); for (const k of doorCurtains) setCurtain(k, o); swish(); });
+}
+addLook(local(0, FLOOR_Y + 1.5, CAB_CURTAIN_Z), 0.9, () => cabCurtain.open ? 'Close the cab curtain' : 'Open the cab curtain', () => { setCurtain(cabCurtain, !cabCurtain.open); swish(); });
+function swish() { tone(220, 0.18, 'triangle', 0.015); tone(180, 0.22, 'triangle', 0.012, 0.06); }
 addLook(local(...FRIDGE), 0.4, 'Open the fridge', () => { tone(60, 0.4, 'sine', 0.05); toast(pick(['A pickle jar, a mystery tupperware, and Rick\'s "DO NOT EAT" sandwich.', 'One (1) soda. You take it. Rick will know.', 'It\'s humming. You close it quickly.', 'Bait: three hot dogs labelled "FOR GARY".'])); });
 const APP = partBox('appliance');
 if (APP) addLook(local(...centre(APP)), 0.25, () => P.coffee > 0 ? 'Coffee is already in you' : 'Make coffee', () => {
@@ -3273,13 +3339,13 @@ function frame(now) {
     drawTV(dt);
     updItems(dt);
     updGary(dt); updKevin(dt); updLake(dt); updPeepers();
-    updCombat(dt); updGarage(dt);
+    updCombat(dt); updGarage(dt); updCurtains(dt);
     updTrailCams(dt);
     updFeeds(dt);
     updWorldFx(dt);
     updWarmth(dt);
   } else if (ui !== 'title') {           // paused or reading: the world (and your friends) keep going
-    updVan(dt); updGary(dt); updKevin(dt); updLake(dt); updWorldFx(dt); updCombat(dt); updGarage(dt);
+    updVan(dt); updGary(dt); updKevin(dt); updLake(dt); updWorldFx(dt); updCombat(dt); updGarage(dt); updCurtains(dt);
   } else if (ui === 'title') {
     updWorldFx(dt);
     titleT += dt;
@@ -3356,7 +3422,7 @@ $('#startBtn').addEventListener('click', () => {
   $('#title').hidden = true; $('#hud').hidden = false; ui = null;
   initAudio(); lock(true); canvas.focus();
 });
-window.__vanDebug = { knockedOut, GARAGE, TRAPS, TRAPPED, KO, applyHit, shoot, placeTrap, mhp, hurtMe, get trapsHeld() { return trapsHeld; }, aimInfo: () => [aim, aimHeld, aimShot, aimHold, held, pendingPhoto], van, P, interact, keys, rearDoors, photos, gary, kevin, lakeThing, PEEPERS, SOCKS, BEST, NET, LAKE, camp, TRAILCAMS, TC: () => TRAILCAMS, placeTrailCam, makeTrailCam, LOOK, lookTarget, garyFlee, tvObj: () => tv, useItem, selectItem, LAD, get held() { return held; } };
+window.__vanDebug = { CURTAINS, cabCurtain, doorCurtains, setCurtain, knockedOut, GARAGE, TRAPS, TRAPPED, KO, applyHit, shoot, placeTrap, mhp, hurtMe, get trapsHeld() { return trapsHeld; }, aimInfo: () => [aim, aimHeld, aimShot, aimHold, held, pendingPhoto], van, P, interact, keys, rearDoors, photos, gary, kevin, lakeThing, PEEPERS, SOCKS, BEST, NET, LAKE, camp, TRAILCAMS, TC: () => TRAILCAMS, placeTrailCam, makeTrailCam, LOOK, lookTarget, garyFlee, tvObj: () => tv, useItem, selectItem, LAD, get held() { return held; } };
 requestAnimationFrame(frame);
 })();
 </script>
