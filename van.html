@@ -86,6 +86,9 @@ html,body{height:100%;margin:0;background:var(--night);color:var(--text);overflo
 .film figcaption{padding-top:4px}
 .empty{font-family:var(--f-hud);font-size:20px;color:var(--dim);margin:0}
 #static{position:fixed;inset:0;pointer-events:none;z-index:4;width:100%;height:100%;opacity:.07;mix-blend-mode:normal;filter:blur(1.2px)}
+.nights{display:flex;flex-wrap:wrap;gap:6px}
+.nights .btn2{font-size:18px;padding:3px 10px}
+.nights .btn2.on{background:var(--amber);color:var(--amber-ink)}
 .vignette{position:fixed;inset:0;pointer-events:none;z-index:4;background:radial-gradient(ellipse at center,transparent 58%,rgba(0,0,0,.5) 100%)}
 #ev{font-size:19px;color:var(--amber);letter-spacing:.06em}
 .paper{width:min(600px,100%);background:var(--paper);color:var(--paper-ink);font-family:var(--f-type);padding:26px 28px 18px;transform:rotate(-.6deg);box-shadow:0 10px 40px rgba(0,0,0,.6);display:grid;gap:12px}
@@ -188,6 +191,7 @@ body.touch #players,body.touch #netStatus{display:none}
     <div class="kicker">Pine Hollow · population 12 (11?)</div>
     <h1 class="logo">Van <span>Helsing</span></h1>
     <div class="row" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center"><button class="btn" id="startBtn">Walk to the van</button><button class="btn2" id="playBtn">Playground</button></div>
+    <div class="nights" id="nightRowT"></div>
     <div class="mp" id="mpBox" hidden>
       <div class="kicker">Play with friends</div>
       <div class="row"><input id="mpName" maxlength="16" placeholder="Your name" aria-label="Your name"></div>
@@ -234,6 +238,10 @@ body.touch #players,body.touch #netStatus{display:none}
     <ul class="goals" id="goalList"></ul>
     <h3>Bestiary</h3>
     <div class="gear" id="beastList"></div>
+    <h3 id="evTitle">Evidence</h3>
+    <div class="gear" id="evList"></div>
+    <h3>Mysteries of Pine Hollow</h3>
+    <div class="gear" id="mystList"></div>
     <h3>Gear · click one to hold it</h3>
     <div class="gear" id="gearList"></div>
     <h3 id="filmTitle">Film roll</h3>
@@ -266,7 +274,7 @@ body.touch #players,body.touch #netStatus{display:none}
   </div>
 </div>
 <div class="screen" id="pause" hidden>
-  <div class="pause"><h2>Paused</h2><p>Click to keep going</p></div>
+  <div class="pause"><h2>Paused</h2><p>Click to keep going, or pick a night (you go back to the garage)</p><div class="nights" id="nightRowP"></div></div>
 </div>
 
 <div id="err" hidden></div>
@@ -289,8 +297,8 @@ const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
 const TAU = Math.PI*2;
 if (!window.THREE) { const e = $('#err'); e.hidden = false; e.textContent = "The 3D engine didn't load. Check your connection and reload."; return; }
 // PLAYGROUND: flat open ground with the van, garage, lake and camp close together, daylight, and a test panel (P) to spawn monsters
-const PLAY = (() => { try { return /play/.test(location.hash) || localStorage.getItem('vh_mode') === 'play'; } catch (e) { return /play/.test(location.hash); } })();
-function setMode(m) { try { localStorage.setItem('vh_mode', m); } catch (e) {} location.hash = m === 'play' ? 'play' : ''; location.reload(); }
+const PLAY = (() => { try { return /play/.test(location.hash) || sessionStorage.getItem('vh_mode') === 'play'; } catch (e) { return /play/.test(location.hash); } })();   // the playground is just for this visit: the game starts in town
+function setMode(m) { try { sessionStorage.setItem('vh_mode', m); localStorage.removeItem('vh_mode'); } catch (e) {} location.hash = m === 'play' ? 'play' : ''; location.reload(); }
 
 /* ---------------- renderer ---------------- */
 // every "Lambert" (matte) material is lit per pixel instead of per corner, so the flashlight lands where you point it, on walls and monsters too
@@ -437,6 +445,15 @@ const CAMP = { x: Math.cos(2.5)*(RING_R + 17), z: Math.sin(2.5)*(RING_R + 17) };
 const LAKE = { x: Math.cos(4.1)*128, z: Math.sin(4.1)*128, r: 15 };
 const inLake = (x, z) => Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 2;
 if (PLAY) { CAMP.x = 26; CAMP.z = -26; LAKE.x = -32; LAKE.z = -34; }   // playground: a short walk from the garage
+// a big hill north of the loop road with a fire watchtower on top you can climb into
+const HILL = PLAY ? { x: 48, z: 34, r: 24, h: 8 } : { x: Math.cos(1.85)*118, z: Math.sin(1.85)*118, r: 30, h: 11 };
+function hillH(x, z) {
+  const d = Math.hypot(x - HILL.x, z - HILL.z); if (d >= HILL.r) return 0;
+  const k = Math.max(0, (d - HILL.r*0.16)/(HILL.r*0.84));   // a flat top for the tower
+  return HILL.h*(0.5 + 0.5*Math.cos(Math.PI*k));
+}
+const TOWER_TOP = HILL.h + 7.2;   // the watchtower cabin's floor
+let GROUND_MAT = null;
 const SIGNS = [
   { x: RING_R + 6.5, z: -12, face: -Math.PI/2, kind: 'town' },
   { x: RING_R - 6.5, z: 16, face: Math.PI/2, kind: 'gary' },
@@ -451,7 +468,7 @@ const LANDMARKS = [
   { model: 'graveyard', a: 0.25, r: 125, clear: 11, label: 'graveyard' },
   { model: 'mine', a: 5.05, r: 205, clear: 14, label: 'old mine' },
 ].filter(() => !PLAY).map(L => Object.assign(L, { x: Math.cos(L.a)*L.r, z: Math.sin(L.a)*L.r }));
-const clearSpots = [{ x: 6, z: 0, r: 44 }, ...LANDMARKS.map(L => ({ x: L.x, z: L.z, r: L.clear })), { x: CAMP.x, z: CAMP.z, r: 8 }, { x: LAKE.x, z: LAKE.z, r: LAKE.r + 4 }, ...SIGNS.map(g => ({ x: g.x, z: g.z, r: 2.5 }))];
+const clearSpots = [{ x: HILL.x, z: HILL.z, r: HILL.r + 3 }, { x: 6, z: 0, r: 44 }, ...LANDMARKS.map(L => ({ x: L.x, z: L.z, r: L.clear })), { x: CAMP.x, z: CAMP.z, r: 8 }, { x: LAKE.x, z: LAKE.z, r: LAKE.r + 4 }, ...SIGNS.map(g => ({ x: g.x, z: g.z, r: 2.5 }))];
 const isClear = (x, z) => clearSpots.every(c => Math.hypot(x - c.x, z - c.z) > c.r);
 if (PLAY) {
   const grid = canvasTex(256, 256, (g, w, h) => {   // one tile = 8 m, thin lines every 2 m
@@ -461,7 +478,7 @@ if (PLAY) {
   }).tex;
   grid.wrapS = grid.wrapT = THREE.RepeatWrapping; grid.repeat.set(900/8, 900/8); grid.anisotropy = renderer.capabilities.getMaxAnisotropy();
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), flat(0xffffff, { map: grid }));
-  ground.rotation.x = -Math.PI/2; scene.add(ground);
+  ground.rotation.x = -Math.PI/2; scene.add(ground); GROUND_MAT = ground.material;
 } else {
   const grass = canvasTex(256, 256, (g,w,h) => {
     g.fillStyle = '#1b2515'; g.fillRect(0,0,w,h);
@@ -471,7 +488,7 @@ if (PLAY) {
   }).tex;
   grass.wrapS = grass.wrapT = THREE.RepeatWrapping; grass.repeat.set(110, 110);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), flat(0xffffff, { map:grass })); ground.material.color.setScalar(2.4);   // the grass texture is very dark; brighter so it shows in the flashlight (it's still black without it)
-  ground.rotation.x = -Math.PI/2; scene.add(ground);
+  ground.rotation.x = -Math.PI/2; scene.add(ground); GROUND_MAT = ground.material;
   const dirt = canvasTex(128, 128, (g,w,h) => {
     g.fillStyle = '#4a3d2c'; g.fillRect(0,0,w,h);
     for (let i=0;i<900;i++){ g.fillStyle = ['#5a4a35','#3b3022','#615240'][i%3]; g.fillRect(Math.random()*w, Math.random()*h, rand(1,3), rand(1,3)); }
@@ -483,6 +500,15 @@ if (PLAY) {
   const d2 = dirt.clone(); d2.needsUpdate = true; d2.repeat.set(30, 1);
   const cross = new THREE.Mesh(new THREE.PlaneGeometry(RING_R*2, 7), flat(0xffffff, { map:d2 }));
   cross.rotation.x = -Math.PI/2; cross.position.y = 0.012; scene.add(cross);
+}
+// the hill itself: the ground bent upward, same grass
+{
+  const R = HILL.r + 1, N = 56, geo = new THREE.PlaneGeometry(R*2, R*2, N, N); geo.rotateX(-Math.PI/2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, hillH(HILL.x + pos.getX(i), HILL.z + pos.getZ(i)) - 0.04);
+  geo.computeVertexNormals();
+  const m = GROUND_MAT.clone(); if (m.map) { m.map = m.map.clone(); m.map.needsUpdate = true; m.map.repeat.set(m.map.repeat.x*R*2/900, m.map.repeat.y*R*2/900); }
+  const hill = new THREE.Mesh(geo, m); hill.position.set(HILL.x, 0, HILL.z); scene.add(hill);
 }
 const trees = [];
 if (!PLAY) {
@@ -620,7 +646,7 @@ if (!PLAY) {
 }
 /* ---------------- the garage: where the van lives, and where you start ----------------
    Built onto the side of HQ, facing the street. A roll-up door at the front (z = GZ0), the van parked inside nose-out. */
-const GX0 = -2.2, GX1 = 3.7, GZ0 = 5.6, GZ1 = 17.3, GH = 5.4, GDH = 4.2;   // inside walls, wall height (tall enough to stand on the van roof), door height
+const GX0 = -5.4, GX1 = 3.7, GZ0 = 5.6, GZ1 = 19.5, GH = 5.4, GDH = 4.2;   // inside walls, wall height (tall enough to stand on the van roof), door height
 const inGarage = (x, z) => x > GX0 && x < GX1 && z > GZ0 && z < GZ1;
 const GARAGE = { open: 0, openT: 0 };
 {
@@ -664,9 +690,9 @@ const GARAGE = { open: 0, openT: 0 };
   // lights: a buzzing tube over the van and a warm bulb over the workbench
   for (const z of [9, 14]) { add(0.12, 0.06, 1.4, basic(0xeef4ff), 0.75, GH - 0.15, z); add(0.2, 0.03, 1.5, metalM, 0.75, GH - 0.11, z); }
   GARAGE.tube = new THREE.PointLight(0xdfe8ff, 1.6, 16, 1.5); GARAGE.tube.position.set(0.75, GH - 0.4, 11.5); g.add(GARAGE.tube);
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), basic(0xffd08a)); bulb.position.set(-1.7, 2.9, 10.8); g.add(bulb);
-  add(0.01, GH - 3.0, 0.01, trimM, -1.7, (GH + 3.0)/2, 10.8);                     // its cord
-  GARAGE.bulb = new THREE.PointLight(0xffb060, 1.3, 9, 1.5); GARAGE.bulb.position.set(-1.7, 2.8, 10.8); g.add(GARAGE.bulb);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), basic(0xffd08a)); bulb.position.set(GX0 + 1.5, 2.9, 10.8); g.add(bulb);
+  add(0.01, GH - 3.0, 0.01, trimM, GX0 + 1.5, (GH + 3.0)/2, 10.8);                     // its cord
+  GARAGE.bulb = new THREE.PointLight(0xffb060, 1.5, 13, 1.5); GARAGE.bulb.position.set(GX0 + 1.5, 2.8, 12); g.add(GARAGE.bulb);
   // workbench with a pegboard of tools, a vice and a red toolbox
   add(0.65, 0.06, 4.4, woodM, GX0 + 0.33, 0.93, 10.8);
   for (const z of [8.7, 12.9]) for (const x of [GX0 + 0.06, GX0 + 0.6]) add(0.06, 0.9, 0.06, woodM, x, 0.45, z);
@@ -1652,7 +1678,7 @@ function activeWalls() {
 }
 function collidePlayer() {
   const r = P.y > 0.2 ? 0.25 : 0.32;
-  if (P.roof) return;
+  if (P.roof || P.tower) return;
   for (const t of trees) {
     const dx = P.x - t.x, dz = P.z - t.z, rr = t.r + r, d2 = dx*dx + dz*dz;
     if (d2 < rr*rr && d2 > 1e-6) { const d = Math.sqrt(d2); P.x = t.x + dx/d*rr; P.z = t.z + dz/d*rr; }
@@ -1706,7 +1732,7 @@ function updVan(dt) {
   if (Math.hypot(nx, nz) > WORLD_R) hit = true;
     for (const [lx, lz] of [[-HW, FRONT], [HW, FRONT], [-HW, REAR], [HW, REAR], [-HW, 0], [HW, 0]]) {   // the van's corners vs buildings
       const wx = nx + lx*c + lz*s, wz = nz - lx*s + lz*c;
-      if (BLD.some(b => wx > b.x0 && wx < b.x1 && wz > b.z0 && wz < b.z1)) { hit = true; break; }
+      if (BLD.some(b => wx > b.x0 && wx < b.x1 && wz > b.z0 && wz < b.z1) || hillH(wx, wz) > 0.5) { hit = true; break; }   // buildings, and the hill is too steep to drive up
     }
   if (hit) {
     van.pitchV -= Math.sign(van.speed)*Math.min(1.6, Math.abs(van.speed)*0.09);
@@ -1811,9 +1837,10 @@ function updFoot(dt) {
     if (c.t >= 1) { P.climb = null; P.roof = c.up; P.pitch = -0.1; if (!c.up) P.y = 0; }
     return;
   }
+  if (P.towerClimb) { updTowerClimb(dt); return; }
   if (P.falling) {
     P.vy -= 12*dt; P.y += P.vy*dt;
-    if (P.y <= 0) { P.y = 0; P.falling = false; thud(0.7, 130); shake = 0.45; toast('Ow. Okay. Fine.'); }
+    if (P.y <= hillH(P.x, P.z)) { P.y = hillH(P.x, P.z); P.falling = false; thud(0.7, 130); shake = 0.45; toast('Ow. Okay. Fine.'); }
   }
   const f = { x: -Math.sin(P.yaw), z: -Math.cos(P.yaw) }, r = { x: Math.cos(P.yaw), z: -Math.sin(P.yaw) };
   let mx = 0, mz = 0;
@@ -1828,13 +1855,14 @@ function updFoot(dt) {
   P.x += mx*sp*dt; P.z += mz*sp*dt;
   P.speed = l > 0 ? sp : 0;
   collidePlayer();
+  if (P.tower) { towerKeepInside(); P.y = TOWER_TOP; return; }
   if (P.roof) {
     const lr = toLocal(P.x, P.z);
     if (Math.abs(lr.x) > HW + 0.03 || lr.z < ROOF_FRONT - 0.03 || lr.z > REAR + 0.03) { P.roof = false; P.falling = true; P.vy = 1.2; toast('Whoa—'); }
     else { P.y = ROOF; return; }
   }
   if (P.falling) return;
-  const targetY = insideVan(toLocal(P.x, P.z)) ? FLOOR_Y : 0;
+  const targetY = insideVan(toLocal(P.x, P.z)) ? FLOOR_Y : hillH(P.x, P.z);
   P.y += (targetY - P.y)*Math.min(1, dt*14);
 }
 
@@ -1845,7 +1873,7 @@ function placeCamera(dt) {
     const inVan = insideVan(toLocal(P.x, P.z)) || P.roof;
     camera.position.set(P.x, P.y + 1.6 + Math.sin(bobT)*0.035*Math.min(1, P.speed/3) + (inVan ? van.heave : 0), P.z);
     camera.rotation.set(P.pitch + (inVan ? van.pitch*0.8 : 0), P.yaw, inVan ? van.roll*0.9 : 0);
-    { const fov = 72 - (72 - aimFov)*aim; if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); } }
+    { const fov = P.bino ? 16 : 72 - (72 - aimFov)*aim; if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); } }
   } else if (P.mode === 'ride') {
     const w = toWorld(0.7, SEAT_Z + 0.15);
     camera.position.set(w.x, DASH_TOP + 0.58 + van.heave + van.idle + van.roll*0.65, w.z);
@@ -2050,6 +2078,8 @@ function updItems(dt) {
   if (gary.vis) weird += 9/(1 + Math.hypot(P.x - gary.x, P.z - gary.z)/7);          // Gary!
   if (kevin.vis) weird += 6/(1 + Math.hypot(P.x - kevin.x, P.z - kevin.z)/7);
   if (lakeThing.vis) weird += 7/(1 + Math.hypot(P.x - lakeThing.x, P.z - lakeThing.z)/8);
+  if (hollow.vis) weird += 12/(1 + Math.hypot(P.x - hollow.x, P.z - hollow.z)/6);           // he makes it scream
+  for (const e of EVID) if (!e.got && e.on()) weird += 1.4/(0.5 + Math.hypot(P.x - e.x, P.z - e.z)/3);   // evidence nearby
   if (LAVA) weird += 1.0/(0.6 + Math.hypot(l.x - (LAVA.x0 + LAVA.x1)/2, l.z - (LAVA.z0 + LAVA.z1)/2));
   if (Math.random() < dt*0.08) weird += 3;
   emfLevel = clamp(Math.round(weird), 0, 5);
@@ -2124,6 +2154,7 @@ function garyNext() {
 const G_STATES = ['away', 'wander', 'stalk', 'watch', 'cam', 'flee', 'leave', 'charge', 'stun', 'trapped', 'bait'];
 let fearLevel = 0;
 function updGary(dt) {
+  if (!monsterOn('gary')) { gary.vis = false; gary.g.visible = false; return; }
   let speed = 0;
   if (!amHost()) {                      // somebody else's game runs Gary; follow what they say
     const n = NET.mo && NET.mo.g;
@@ -2137,7 +2168,7 @@ function updGary(dt) {
     if (!gary.vis) return;
   } else {
     if (gary.state === 'away') {
-      gary.t -= dt; gary.g.visible = gary.vis = false; mhp.gary = HP.gary;
+      gary.t -= dt/RARE; gary.g.visible = gary.vis = false; mhp.gary = HP.gary;
       if (gary.t <= 0) {
         const pl = pickPlayer(), sp = randomWoods(pl.x, pl.z, 45, 70); gary.x = sp.x; gary.z = sp.z;
         gary.vis = gary.g.visible = true; gary.noticed = false; garyNext();
@@ -2215,7 +2246,7 @@ function updGary(dt) {
   // your heart, when he is close
   if (d < 32) { gary.hb = (gary.hb || 0) - dt; if (gary.hb <= 0) { gary.hb = 0.45 + d/32*0.9; const v = Math.min(0.35, 4/(d + 6)); thud(v, 55); setTimeout(() => thud(v*0.7, 50), 160); } }
   fearLevel = Math.max(fearLevel, gary.state === 'watch' ? clamp((35 - d)/25, 0, 1) : clamp((22 - d)/22, 0, 0.6));
-  gary.g.position.set(gary.x, Math.abs(sw)*0.05*k, gary.z); gary.g.rotation.y = gary.yaw;
+  gary.g.position.set(gary.x, hillH(gary.x, gary.z) + Math.abs(sw)*0.05*k, gary.z); gary.g.rotation.y = gary.yaw;
   // knocked flat on his back, rattling the cage, or swinging at you
   gary.fall = (gary.fall || 0) + ((gary.state === 'stun' ? 1 : 0) - (gary.fall || 0))*Math.min(1, dt*4);
   gary.g.rotation.order = 'YXZ'; gary.g.rotation.x = -gary.fall*1.45;
@@ -2231,12 +2262,14 @@ function updGary(dt) {
   }
 }
 // how good is a monster in this picture? (Gary, Kevin, the Lake Thing, peepers)
-const BEST = { gary: 0, kevin: 0, lake: 0, peeper: 0 };
+const BEST = { gary: 0, kevin: 0, lake: 0, peeper: 0, hollow: 0, wisp: 0 };
 const CAPS = {
   gary:   ['a tall smudge (Gary?)', 'Gary, a bit blurry', 'GARY! Front page material', 'two glowing eyes in the dark'],
   kevin:  ['a big fluttery blur (Kevin?)', 'Kevin, mid-flap', 'KEVIN THE MOTH! Look at those wings', 'a pale flutter in the dark'],
   lake:   ['a neck in the lake? (Lake Thing?)', 'the Lake Thing, sort of', 'THE LAKE THING! Disappointed face and all', 'something in the water'],
   peeper: ['two tiny eyes (a peeper?)', 'peeper eyes in a bush', 'a PEEPER, eyes wide open', 'two tiny eyes (a peeper?)'],
+  hollow: ['a tall dark shape (the Hollow Man?)', 'the Hollow Man, standing very still', 'THE HOLLOW MAN. No face. Looking right at you.', 'a tall dark shape in the trees'],
+  wisp:   ['floating lights (wisps?)', 'wisps, drifting over the ground', 'THE WISPS, close up and glowing', 'floating lights (wisps?)'],
 };
 function monsterViews() {
   const out = [];
@@ -2244,6 +2277,8 @@ function monsterViews() {
   if (kevin.vis) out.push({ who: 'kevin', x: kevin.x, y: kevin.y, z: kevin.z, size: 2.0, running: kevin.state === 'leave', glow: true });
   if (lakeThing.vis) out.push({ who: 'lake', x: lakeThing.x, y: 1.2*lakeThing.rise, z: lakeThing.z, size: 2.6*lakeThing.rise });
   for (const pp of PEEPERS) if (pp.g.visible) out.push({ who: 'peeper', x: pp.x, y: pp.y, z: pp.z, size: 1.3, glow: true });
+  if (hollow.vis) out.push({ who: 'hollow', x: hollow.x, y: hillH(hollow.x, hollow.z) + 1.4, z: hollow.z, size: 2.8 });
+  if (WISPS.vis) for (const w of WISPS.list) out.push({ who: 'wisp', x: w.p.x, y: w.p.y, z: w.p.z, size: 1.4, glow: true });
   return out;
 }
 function gradeAll(cam, kind) {
@@ -2278,6 +2313,8 @@ function gradeAll(cam, kind) {
 }
 function scareMonster(who, msg) {
   if (who === 'gary') return garyFlee(msg);
+  if (who === 'hollow') return hollowVanish(msg || 'The flash went off. When your eyes cleared, he was gone.');
+  if (who === 'wisp') return wispsScatter(msg || 'The flash scatters the lights like startled fish.');
   if (!amHost()) { requestScare(who); if (msg) toast(msg); return; }
   if (who === 'kevin' && kevin.vis && !['stun', 'trapped'].includes(kevin.state)) { kevin.state = 'leave'; kevin.t = 5; }
   if (who === 'lake' && lakeThing.vis && !['stun', 'trapped', 'lunge'].includes(lakeThing.state)) lakeThing.state = 'sinking';
@@ -2301,9 +2338,10 @@ function lightTargets() {
   return out;
 }
 function updKevin(dt) {
+  if (!monsterOn('kevin')) { kevin.vis = false; kevin.g.visible = false; return; }
   if (amHost()) {
     if (kevin.state === 'away') {
-      kevin.t -= dt; kevin.vis = false; mhp.kevin = HP.kevin;
+      kevin.t -= dt/RARE; kevin.vis = false; mhp.kevin = HP.kevin;
       if (kevin.t <= 0) { const pl = pickPlayer(), sp = randomWoods(pl.x, pl.z, 35, 55); kevin.x = sp.x; kevin.z = sp.z; kevin.y = 9; kevin.state = 'seek'; kevin.t = rand(45, 70); kevin.vis = true; }
     } else {
       kevin.t -= dt;
@@ -2354,9 +2392,10 @@ const lakeThing = { g: new THREE.Group(), rise: 0, state: 'under', t: 20, x: LAK
 }
 function updLake(dt) {
   const L = lakeThing;
+  if (!monsterOn('lake')) { L.vis = false; L.g.visible = false; L.rise = 0; L.rings.forEach(r => r.material.opacity = 0); return; }
   if (amHost()) {
     const near = nearestPlayer(LAKE.x, LAKE.z);
-    if (L.state === 'under') { mhp.lake = HP.lake; L.t -= dt; L.rise = Math.max(0, L.rise - dt*0.5); if (L.t <= 0 && near.d < 75) { const a = rand(0, TAU), r = rand(0, LAKE.r*0.55); L.x = LAKE.x + Math.cos(a)*r; L.z = LAKE.z + Math.sin(a)*r; L.state = 'rising'; } else if (L.t <= 0) L.t = 5; }
+    if (L.state === 'under') { mhp.lake = HP.lake; L.t -= dt/RARE; L.rise = Math.max(0, L.rise - dt*0.5); if (L.t <= 0 && near.d < 75) { const a = rand(0, TAU), r = rand(0, LAKE.r*0.55); L.x = LAKE.x + Math.cos(a)*r; L.z = LAKE.z + Math.sin(a)*r; L.state = 'rising'; } else if (L.t <= 0) L.t = 5; }
     else if (L.state === 'rising') { L.rise = Math.min(1, L.rise + dt*0.3); if (L.rise >= 1) { L.state = 'up'; L.t = rand(12, 20); } }
     else if (L.state === 'up') { L.t -= dt; if (L.t <= 0) L.state = 'sinking'; }
     else if (L.state === 'sinking') { L.rise = Math.max(0, L.rise - dt*0.6); if (L.rise <= 0) { L.state = 'under'; L.t = rand(25, 45); } }
@@ -2413,6 +2452,7 @@ if (PLAY) {   // the bushes the peepers hide in
   instanced('bush', list, () => () => col.setHSL(0.3, 0.4, 0.12).clone());
 }
 function updPeepers() {
+  if (!monsterOn('peeper')) { for (const p of PEEPERS) p.g.visible = false; return; }
   const t = performance.now()/1000, pl = playerXZ();
   for (const p of PEEPERS) {
     const on = Math.sin(t*0.25 + p.seed) > -0.1 && Math.sin(t*2.7 + p.seed*3) > -0.93;
@@ -2718,24 +2758,80 @@ const camsChecked = new Set();
 }
 
 /* ---------------- Rick's list (goals) ---------------- */
-const GOALS = [
-  { text: 'Photograph Gary (2 stars or better)', done: () => BEST.gary >= 2 },
-  { text: 'Knock out a monster with the crossbow (key 5)', done: () => KO.any },
-  { text: 'Catch a monster in a cage trap (key 6)', done: () => TRAPPED.gary + TRAPPED.kevin + TRAPPED.lake > 0 },
-  { text: 'Photograph Kevin the moth (he loves lights: try the campfire)', done: () => BEST.kevin >= 1 },
-  { text: 'Find the lake (north-west, see the map) and photograph the Lake Thing', done: () => BEST.lake >= 1 },
-  { text: 'Snap a peeper (tiny eyes in the bushes)', done: () => BEST.peeper >= 1 },
-  { text: 'Set up all 4 trail cams in the woods (gear slot 4, look where it should point and click)', done: () => camsSetUpMost >= 4 },
-  { text: 'Pull a trail cam card with a monster on it', done: () => monsterCard },
-  { text: 'Find 6 of Gary\'s folded socks', done: () => socksGot >= 6 },
+const GOAL_POOL = {
+  garyAny: { text: 'Photograph Gary', done: () => BEST.gary >= 1 },
+  gary2:   { text: 'Photograph Gary (2 stars or better)', done: () => BEST.gary >= 2 },
+  peeper:  { text: 'Snap a peeper (tiny eyes in the bushes)', done: () => BEST.peeper >= 1 },
+  kevin:   { text: 'Photograph Kevin the moth (he loves lights: try the campfire)', done: () => BEST.kevin >= 1 },
+  lake:    { text: 'Find the lake (see the map) and photograph the Lake Thing', done: () => BEST.lake >= 1 },
+  hollow:  { text: 'Photograph the Hollow Man (he hates being looked at)', done: () => BEST.hollow >= 1 },
+  wisp:    { text: 'Photograph the wisps (try the graveyard)', done: () => BEST.wisp >= 1 },
+  ko:      { text: 'Knock out a monster with the crossbow (key 5)', done: () => KO.any },
+  trap:    { text: 'Catch a monster in a cage trap (key 6)', done: () => TRAPPED.gary + TRAPPED.kevin + TRAPPED.lake > 0 },
+  cams2:   { text: 'Set up 2 trail cams (gear slot 4)', done: () => camsSetUpMost >= 2 },
+  card:    { text: 'Pull a trail cam card with a monster on it', done: () => monsterCard },
+  socks3:  { text: 'Find 3 of Gary\'s folded socks', done: () => socksGot >= 3 },
+  socks6:  { text: 'Find 6 of Gary\'s folded socks', done: () => socksGot >= 6 },
+  ev2:     { text: 'Bag 2 pieces of evidence (they glint in your flashlight)', done: () => evidenceGot() >= 2 },
+  ev5:     { text: 'Bag 5 pieces of evidence', done: () => evidenceGot() >= 5 },
+  ev8:     { text: 'Bag 8 pieces of evidence', done: () => evidenceGot() >= 8 },
+  ev12:    { text: 'Bag 12 pieces of evidence', done: () => evidenceGot() >= 12 },
+  tower:   { text: 'Climb the fire watchtower on the big hill (north)', done: () => TOWER.climbed },
+  clue1:   { text: 'Find a clue to one of Pine Hollow\'s mysteries (papers, notes, things left behind)', done: () => cluesRead() >= 1 },
+  clue4:   { text: 'Find 4 clues', done: () => cluesRead() >= 4 },
+  myst1:   { text: 'Solve a mystery (find all 3 of its clues)', done: () => mysteriesSolved() >= 1 },
+  myst3:   { text: 'Solve 3 mysteries', done: () => mysteriesSolved() >= 3 },
+  news:    { text: 'THE ESCAPE: get back to town and go live on Channel 5 (the news van). They will try to stop you.', done: () => ENDING.done },
+  all:     { text: 'Photograph every creature (check the bestiary in your bag)', done: () => ['gary', 'kevin', 'lake', 'peeper', 'hollow', 'wisp'].every(k => BEST[k] >= 1) },
+};
+const NIGHTS = [
+  { name: 'First Night', blurb: 'Rick says something tall has been seen by the diner. Start small.', monsters: ['gary', 'peeper'], light: 1, fog: 0.042, goals: ['garyAny', 'peeper', 'ev2', 'cams2', 'clue1'] },
+  { name: 'Moth Season', blurb: 'Porch lights keep going out all over town. Something big is landing on them.', monsters: ['gary', 'kevin', 'peeper'], light: 1, fog: 0.045, goals: ['kevin', 'gary2', 'ko', 'ev5', 'tower'] },
+  { name: 'Still Water', blurb: 'Fog off the lake. Doris swears the water was "looking at her".', monsters: ['gary', 'kevin', 'peeper', 'lake'], light: 0.85, fog: 0.058, goals: ['lake', 'trap', 'card', 'socks3', 'clue4'] },
+  { name: 'The Hollow Man', blurb: 'No moon. The radio tower picked up something breathing on every channel.', monsters: ['gary', 'kevin', 'peeper', 'lake', 'hollow'], light: 0.55, fog: 0.05, goals: ['hollow', 'ev8', 'myst1', 'socks6'] },
+  { name: 'Lights Over the Graves', blurb: 'Full moon. Lights in the graveyard again. Follow them, Rick says. Carefully.', monsters: ['gary', 'kevin', 'peeper', 'lake', 'hollow', 'wisp'], light: 2.4, fog: 0.036, goals: ['wisp', 'ev12', 'myst3', 'all', 'news'] },
 ];
-const goalDone = GOALS.map(() => false);
+const RARE = PLAY ? 1 : 1.9;   // monsters show up about half as often as they used to
+let NI_N = (() => { try { return clamp(+localStorage.getItem('vh_night') || 1, 1, NIGHTS.length); } catch (e) { return 1; } })();
+let NI = NIGHTS[NI_N - 1];
+const TEST_ALLOW = new Set();
+function monsterOn(who) { return PLAY || TEST_ALLOW.has(who) || NI.monsters.includes(who); }
+const nightsDone = (() => { try { return new Set(JSON.parse(localStorage.getItem('vh_nights_done') || '[]')); } catch (e) { return new Set(); } })();
+let GOALS = NI.goals.map(k => GOAL_POOL[k]);
+let goalDone = GOALS.map(() => false);
+function applyNightLook() {
+  if (PLAY && DAY) return;
+  hemi.intensity = NIGHT.hemi*NI.light; moonL.intensity = NIGHT.moon*NI.light; scene.fog.density = PLAY ? 0.042 : NI.fog;
+}
+function setNight(n, fromGame) {
+  NI_N = clamp(n, 1, NIGHTS.length); NI = NIGHTS[NI_N - 1];
+  try { localStorage.setItem('vh_night', NI_N); } catch (e) {}
+  GOALS = NI.goals.map(k => GOAL_POOL[k]); goalDone = GOALS.map(() => false); allDoneShown = false;
+  applyNightLook(); drawNightRows();
+  if (fromGame) {   // back to the garage for the new night
+    if (P.mode !== 'foot') { P.mode = 'foot'; canvas.style.filter = ''; }
+    Object.assign(P, { x: GX1 - 0.75, z: 12.5, y: 0, yaw: 0, roof: false, tower: false, towerClimb: null, bino: false, falling: false });
+    Object.assign(gary, { state: 'away', t: 30 }); Object.assign(kevin, { state: 'away', t: 50 }); lakeThing.state = 'under'; lakeThing.t = 40; hollow.state = 'away'; hollow.t = 60;
+    setTimeout(() => toast('NIGHT ' + NI_N + ' · ' + NI.name.toUpperCase() + '. ' + NI.blurb), 400);
+  }
+}
+function drawNightRows() {
+  for (const id of ['#nightRowT', '#nightRowP']) {
+    const el = $(id); if (!el) continue;
+    el.innerHTML = NIGHTS.map((N, i) => `<button class="btn2 night${i + 1 === NI_N ? ' on' : ''}" data-n="${i + 1}" title="${N.blurb.replace(/"/g, '&quot;')}">Night ${i + 1} · ${N.name}${nightsDone.has(i + 1) ? ' ✓' : ''}</button>`).join('');
+  }
+}
 let allDoneShown = false;
 function updGoalsHUD() {
   GOALS.forEach((g, i) => { if (!goalDone[i] && g.done()) { goalDone[i] = true; toast('✔ ' + g.text); tone(660, 0.1, 'triangle', 0.05); tone(990, 0.15, 'triangle', 0.05, 0.12); } });
   const next = GOALS.find((g, i) => !goalDone[i]);
-  setText('goal', next ? 'GOAL · ' + next.text + (next.text.includes('socks') ? ' (' + socksGot + '/6)' : '') : 'All done! Case closed. (For now.)');
-  if (!next && !allDoneShown) { allDoneShown = true; setTimeout(() => openNote('THE PINE HOLLOW GAZETTE', 'LOCAL VAN TEAM PROVES EVERYTHING\n\nGary: real. Kevin: real, and frankly enormous. The Lake Thing: "disappointed, but real."\nThe peepers declined to comment.\n\nExperts call the photos "surprisingly not blurry."\nRick has asked for his socks back.'), 1500); }
+  setText('goal', next ? 'NIGHT ' + NI_N + ' · ' + next.text + (next.text.includes('socks') ? ' (' + socksGot + ')' : '') + (next.text.includes('evidence') ? ' (' + evidenceGot() + ')' : '') : (NI_N < NIGHTS.length ? 'Night ' + NI_N + ' survived. Esc: pick the next night.' : 'You did it. Pine Hollow believes you.'));
+  if (!next && !allDoneShown && !PLAY && NI_N < NIGHTS.length) {
+    allDoneShown = true; nightsDone.add(NI_N); try { localStorage.setItem('vh_nights_done', JSON.stringify([...nightsDone])); } catch (e) {} drawNightRows();
+    setTimeout(() => openNote('NIGHT ' + NI_N + ' SURVIVED', NI_N < NIGHTS.length ? 'Everything on Rick\'s list for tonight: done.\n\nNext: Night ' + (NI_N + 1) + ' · ' + NIGHTS[NI_N].name + '\n"' + NIGHTS[NI_N].blurb + '"\n\nPress Esc and pick it on the pause screen, or keep hunting tonight.' : 'All five nights. Pine Hollow has never been so well documented.\n\nThe Gazette wants an interview. Rick wants his van back. Gary wants his socks back.'), 1200);
+    return;
+  }
+  if (false) { setTimeout(() => openNote('THE PINE HOLLOW GAZETTE', 'LOCAL VAN TEAM PROVES EVERYTHING\n\nGary: real. Kevin: real, and frankly enormous. The Lake Thing: "disappointed, but real."\nThe peepers declined to comment.\n\nExperts call the photos "surprisingly not blurry."\nRick has asked for his socks back.'), 1500); }
 }
 
 /* ---------------- warmth: the van is cozy, outside is cold ---------------- */
@@ -3456,8 +3552,11 @@ function openBag() {
   ui = 'inv'; if (document.pointerLockElement) document.exitPointerLock();
   $('#gearList').innerHTML = ITEMS.map((it, i) => `<button data-i="${i}" class="${i === held ? 'on' : ''}"><span>${it.icon} ${it.name}</span>${it.desc}</button>`).join('');
   $('#goalList').innerHTML = GOALS.map((g, i) => `<li class="${goalDone[i] ? 'done' : ''}">${g.text}${g.text.includes('socks') ? ' (' + socksGot + '/6)' : ''}</li>`).join('');
-  const BEASTS = [['gary', 'Gary', 'Tall, mossy, antlers. Shy. Hates bright lights. Folds socks.'], ['kevin', 'Kevin the moth', 'Wingspan like a door. Circles anything bright: lamps, fires, your flashlight.'], ['lake', 'The Lake Thing', 'Lives in the lake. Comes up to look at you, disappointed. Sinks if you get close.'], ['peeper', 'Peepers', 'Tiny glowing eyes in the bushes. Duck when you walk up. Mostly harmless.']];
+  const BEASTS = [['hollow', 'The Hollow Man', 'Very tall. No face. Only moves when you are not looking. Hates being looked at, and flashes.'], ['wisp', 'The wisps', 'Floating lights over the graves. They drift away when you get close, as if they want you to follow.'], ['gary', 'Gary', 'Tall, mossy, antlers. Shy. Hates bright lights. Folds socks.'], ['kevin', 'Kevin the moth', 'Wingspan like a door. Circles anything bright: lamps, fires, your flashlight.'], ['lake', 'The Lake Thing', 'Lives in the lake. Comes up to look at you, disappointed. Sinks if you get close.'], ['peeper', 'Peepers', 'Tiny glowing eyes in the bushes. Duck when you walk up. Mostly harmless.']];
   $('#beastList').innerHTML = BEASTS.map(([k, n, d]) => `<button tabindex="-1"><span>${BEST[k] ? n + ' ' + '★'.repeat(BEST[k]) + '☆'.repeat(3 - BEST[k]) : '???'}</span>${BEST[k] ? d : 'Not photographed yet.'}</button>`).join('');
+  $('#evTitle').textContent = 'Evidence · ' + evidenceGot() + ' bagged';
+  $('#evList').innerHTML = EVID.filter(e => e.got).map(e => `<button tabindex="-1"><span>${e.name}</span>${e.note}</button>`).join('') || '<p class="empty">Nothing bagged yet. Evidence glints when your flashlight hits it.</p>';
+  $('#mystList').innerHTML = MYST.map(m => { const n = m.clues.filter(c => c.read).length; return `<button tabindex="-1"><span>${m.title} · ${n}/3 clues${n === 3 ? ' · SOLVED' : ''}</span>${n === 3 ? m.answer : n ? m.clues.filter(c => c.read).map(c => c.title).join(' · ') : m.hook}</button>`; }).join('');
   $('#filmTitle').textContent = 'Film roll · ' + photos.length + (photos.length === 1 ? ' photo' : ' photos');
   $('#filmList').innerHTML = photos.length ? photos.map((ph, i) => `<figure class="${ph.stars ? 'gary' : ''}" style="--r:${((i*37) % 7) - 3}deg"><img src="${ph.url}" alt="Photo ${ph.caption}"><figcaption>${ph.caption}</figcaption></figure>`).join('')
     : '<p class="empty">No photos yet. Press 2 for the camera and click.</p>';
@@ -3483,7 +3582,7 @@ function frame(now) {
     updHUD(dt);
     drawTV(dt);
     updItems(dt);
-    if (!TEST.freeze) { updGary(dt); updKevin(dt); updLake(dt); } updPeepers();
+    if (!TEST.freeze) { updGary(dt); updKevin(dt); updLake(dt); updHollow(dt); updWisps(dt); } updPeepers(); updEvidence(dt); updEscape(dt);
     if (TEST.god) { P.hp = 100; P.warm = 100; }
     updTest(); updDummy(dt);
     updCombat(dt); updGarage(dt); updCurtains(dt); updDeskPhone(dt);
@@ -3564,6 +3663,345 @@ function updTouch() {
   ['tB1', 'tB2', 'tB3', 'tB4', 'tB5'].forEach((bid, i) => { const b = $('#' + bid), d = sets[i]; b.hidden = !d; if (d) { b.dataset.a = d[0]; b.textContent = d[1]; b.style.whiteSpace = 'pre'; } });
   $('#tLights').hidden = P.mode === 'scope';
 }
+/* ---------------- the fire watchtower on the big hill: E at the stairs to climb up into the cabin ---------------- */
+const TOWER = { climbed: false };
+{
+  const g = new THREE.Group(); g.position.set(HILL.x, HILL.h, HILL.z); scene.add(g);
+  const wood = lam(0x5a4430), dark = lam(0x2e241a), roofM = lam(0x3a2c22), glass = new THREE.MeshLambertMaterial({ color: 0x9fc3d6, transparent: true, opacity: 0.15, depthWrite: false });
+  const box = (w, h, d, m, x, y, z, ry = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.rotation.y = ry; g.add(b); return b; };
+  const T = TOWER_TOP - HILL.h, S = 1.7;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    box(0.22, T + 0.1, 0.22, wood, sx*S, T/2, sz*S);
+    trees.push({ x: HILL.x + sx*S, z: HILL.z + sz*S, s: 0.3, r: 0.2, rot: 0, prop: true });
+  }
+  for (const y of [T*0.3, T*0.65]) { box(S*2, 0.1, 0.1, dark, 0, y, -S); box(S*2, 0.1, 0.1, dark, 0, y, S); box(0.1, 0.1, S*2, dark, -S, y, 0); box(0.1, 0.1, S*2, dark, S, y, 0); }
+  // switchback stairs up the south side (you climb them with E)
+  for (let i = 0; i < 4; i++) { const y0 = i*T/4, dir = i % 2 ? -1 : 1; box(2.6, 0.08, 0.7, wood, 0, y0 + T/8, S + 0.5, 0).rotation.z = dir*Math.atan2(T/4, 2.6); }
+  // the cabin: floor, waist-high walls, corner posts, windows all round, a pointy roof
+  box(4.2, 0.15, 4.2, wood, 0, T, 0);
+  for (const [w, d, x, z] of [[4.2, 0.1, 0, -2.05], [4.2, 0.1, 0, 2.05], [0.1, 4.2, -2.05, 0], [0.1, 4.2, 2.05, 0]]) { box(w, 1.0, d, wood, x, T + 0.55, z); box(w, 1.05, d, glass, x, T + 1.6, z); }
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(0.12, 2.3, 0.12, dark, sx*2.04, T + 1.2, sz*2.04);
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(3.4, 1.4, 4), roofM); roof.position.set(0, T + 3.0, 0); roof.rotation.y = Math.PI/4; g.add(roof);
+  box(1.2, 0.05, 0.7, wood, 0.9, T + 0.85, -1.4);                                                        // the ranger's desk
+  for (const sx of [-1, 1]) box(0.05, 0.8, 0.05, dark, 0.9 + sx*0.55, T + 0.45, -1.4);
+  const bino = box(0.18, 0.08, 0.12, lam(0x1a1a1a), 0.6, T + 0.92, -1.35);
+  const lamp = new THREE.PointLight(0xffb060, 1.4, 7, 1.5); lamp.position.set(0, T + 2.1, 0); g.add(lamp); TOWER.lamp = lamp;   // somebody left it on (it's always on when you get there)
+  const bulb = box(0.1, 0.1, 0.1, basic(0xffd08a), 0, T + 2.15, 0); TOWER.bulb = bulb;
+  const W = (lx, ly, lz) => () => V(HILL.x + lx, HILL.h + ly, HILL.z + lz);
+  addLook(W(0, 1.2, S + 0.6), 0.9, 'Climb the watchtower stairs', () => { P.towerClimb = { t: 0, up: true }; }, { inside: false, world: true, reach: 3, ok: () => !P.tower && !P.towerClimb });
+  addLook(W(-1.3, T + 0.3, 1.5), 0.5, 'Go back down the stairs', () => { P.bino = false; P.towerClimb = { t: 0, up: false }; }, { inside: false, world: true, reach: 2.6, ok: () => P.tower });
+  addLook(W(0.6, T + 0.92, -1.35), 0.25, () => P.bino ? 'Lower the binoculars' : 'Look through the ranger\'s binoculars', () => { P.bino = !P.bino; click(); if (P.bino) toast('Binoculars. Look around slowly. E again to lower them.'); }, { inside: false, world: true, reach: 2.4, ok: () => P.tower });
+  addLook(W(0, T + 2.15, 0), 0.3, () => TOWER.lamp.intensity ? 'Switch off the lamp' : 'Switch on the lamp (moths love it)', () => { const on = !TOWER.lamp.intensity; TOWER.lamp.intensity = on ? 1.4 : 0; TOWER.bulb.material.color.setHex(on ? 0xffd08a : 0x3a2a10); click(); }, { inside: false, world: true, reach: 2.6, ok: () => P.tower });
+}
+function updTowerClimb(dt) {
+  const c = P.towerClimb; c.t = Math.min(1, c.t + dt/3.2);
+  const k = c.up ? c.t : 1 - c.t, T = TOWER_TOP - HILL.h;
+  const flight = Math.min(3, Math.floor(k*4)), f = k*4 - flight, dir = flight % 2 ? -1 : 1;
+  P.x = HILL.x + dir*(f - 0.5)*2.4*(k < 1 ? 1 : 0); P.z = HILL.z + 1.7 + 0.5 - (k > 0.97 ? (k - 0.97)/0.03*1.8 : 0);
+  P.y = HILL.h + k*T; P.speed = 2;
+  if (Math.floor(c.t*24) !== c.step) { c.step = Math.floor(c.t*24); thud(0.15, 160 + Math.random()*40); }
+  if (c.t >= 1) {
+    P.towerClimb = null; P.tower = c.up;
+    if (c.up) { P.x = HILL.x - 0.8; P.z = HILL.z + 0.8; P.y = TOWER_TOP; P.yaw = 0; if (!TOWER.climbed) { TOWER.climbed = true; toast('The fire watchtower. You can see the whole valley from up here. Binoculars on the desk.'); } }
+    else { P.x = HILL.x; P.z = HILL.z + 3.2; P.y = HILL.h; P.yaw = Math.PI; }
+  }
+}
+function towerKeepInside() {
+  P.x = clamp(P.x, HILL.x - 1.75, HILL.x + 1.75); P.z = clamp(P.z, HILL.z - 1.75, HILL.z + 1.75);
+  if (P.bino && P.speed > 0) P.bino = false;
+}
+
+/* ---------------- the Hollow Man: very tall, no face. He only moves when you're not looking ---------------- */
+const hollow = { g: new THREE.Group(), x: 0, z: 0, vis: false, state: 'away', t: PLAY ? 20 : 90, step: 30, unseen: 0, lit: 0 };
+{
+  const black = lam(0x070707), skin = new THREE.MeshLambertMaterial({ color: 0xcfc8b8, emissive: 0x1a1814 });
+  const part = (geo, m, x, y, z, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.z = rz; hollow.g.add(o); return o; };
+  part(new THREE.CylinderGeometry(0.17, 0.24, 1.25, 8), black, 0, 1.85, 0);                     // body (a long coat)
+  part(new THREE.CylinderGeometry(0.24, 0.3, 0.6, 8), black, 0, 1.0, 0);
+  for (const s of [-1, 1]) {
+    part(new THREE.CylinderGeometry(0.05, 0.045, 1.0, 6), black, s*0.1, 0.45, 0);                  // legs
+    part(new THREE.CylinderGeometry(0.05, 0.035, 1.55, 6), black, s*0.27, 1.55, 0, s*0.06);         // arms, down to the knees
+    part(new THREE.SphereGeometry(0.05, 6, 4), skin, s*0.32, 0.78, 0);                             // long pale hands
+  }
+  part(new THREE.CylinderGeometry(0.05, 0.06, 0.25, 6), skin, 0, 2.55, 0);                         // neck
+  const head = part(new THREE.SphereGeometry(0.17, 12, 10), skin, 0, 2.75, 0); head.scale.set(1, 1.3, 1);   // smooth, no face at all
+  part(new THREE.CylinderGeometry(0.25, 0.25, 0.02, 14), black, 0, 2.97, 0);                        // hat brim
+  part(new THREE.CylinderGeometry(0.15, 0.16, 0.32, 12), black, 0, 3.13, 0);
+  hollow.g.visible = false; scene.add(hollow.g);
+}
+function hollowAppear(dist) {
+  const pl = playerXZ(), f = V(); camera.getWorldDirection(f);
+  const a = Math.atan2(f.x, f.z) + rand(-0.6, 0.6);
+  Object.assign(hollow, { x: pl.x + Math.sin(a)*dist, z: pl.z + Math.cos(a)*dist, vis: true, state: 'stand', t: rand(25, 40), unseen: 0, lit: 0, step: dist });
+  hollow.g.visible = true; tone(55, 2.2, 'sine', 0.05);
+}
+function hollowVanish(msg) {
+  if (!hollow.vis) return; hollow.vis = false; hollow.g.visible = false; hollow.state = 'away'; hollow.t = rand(80, 160)*RARE;
+  if (msg) toast(msg);
+}
+function updHollow(dt) {
+  if (!monsterOn('hollow')) { hollowVanish(); return; }
+  const pl = playerXZ();
+  if (hollow.state === 'away') { if (!P.tower && P.mode !== 'drive' && (hollow.t -= dt) <= 0) hollowAppear(rand(30, 42)); return; }
+  const d = Math.hypot(hollow.x - pl.x, hollow.z - pl.z);
+  hollow.g.position.set(hollow.x, hillH(hollow.x, hollow.z), hollow.z); hollow.g.rotation.y = Math.atan2(pl.x - hollow.x, pl.z - hollow.z);
+  const f = V(); camera.getWorldDirection(f);
+  const to = V(hollow.x - camera.position.x, hillH(hollow.x, hollow.z) + 1.6 - camera.position.y, hollow.z - camera.position.z).normalize();
+  const looking = f.dot(to) > 0.82;
+  // not looking at him: he steps closer. Shine the flashlight right on him and he can't stand it
+  if (!looking) { hollow.unseen += dt; if (hollow.unseen > 5) { hollow.unseen = 0; hollow.step = Math.max(9, hollow.step - 6); const a = Math.atan2(hollow.x - pl.x, hollow.z - pl.z) + rand(-0.4, 0.4); hollow.x = pl.x + Math.sin(a)*hollow.step; hollow.z = pl.z + Math.cos(a)*hollow.step; tone(48, 0.8, 'sine', 0.04); } }
+  else hollow.unseen = 0;
+  if (torch.intensity > 0 && f.dot(to) > 0.97 && d < 40) { hollow.lit += dt; if (hollow.lit > 1.4) hollowVanish('You held the light on him. He folded into the dark like he was never there.'); }
+  if (d < 6) { hollowVanish(); shake = 0.5; tone(40, 1.2, 'sawtooth', 0.06); toast('He was RIGHT THERE. And then he wasn\'t. Your ears are ringing.'); P.warm = Math.max(0, P.warm - 25); return; }
+  if ((hollow.t -= dt) <= 0) hollowVanish();
+  fearLevel = Math.max(fearLevel, clamp((35 - d)/25, 0, 0.9));
+  if (!hollow.noticed && looking && d < 45) { hollow.noticed = true; toast('Someone is standing out there. Very tall. Very still.'); }
+  if (!hollow.vis) hollow.noticed = false;
+}
+
+/* ---------------- wisps: floating lights over the graveyard. They drift off when you get close, as if leading you ---------------- */
+const WISPS = { vis: false, list: [], home: null, lead: null, t: 0 };
+{
+  const glowT = canvasTex(64, 64, (g, w, h) => { const gr = g.createRadialGradient(32, 32, 1, 32, 32, 30); gr.addColorStop(0, 'rgba(220,255,240,1)'); gr.addColorStop(0.3, 'rgba(140,255,215,.6)'); gr.addColorStop(1, 'rgba(80,200,180,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }).tex;
+  for (let i = 0; i < 5; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowT, color: 0xbfffe8, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    sp.scale.setScalar(0.7); sp.visible = false; scene.add(sp);
+    WISPS.list.push({ sp, p: V(), ph: Math.random()*TAU, off: V(rand(-2, 2), rand(0.6, 1.8), rand(-2, 2)) });
+  }
+  WISPS.light = new THREE.PointLight(0x8fffd8, 0, 9, 1.6); scene.add(WISPS.light);
+}
+function wispsAt(x, z) { WISPS.home = V(x, 0, z); WISPS.c = V(x, 0, z); WISPS.vis = true; WISPS.lead = null; }
+function wispsScatter(msg) { if (!WISPS.vis) return; WISPS.vis = false; WISPS.t = rand(60, 120)*RARE; if (msg) toast(msg); }
+function updWisps(dt) {
+  const on = monsterOn('wisp');
+  if (!on || !WISPS.vis) {
+    for (const w of WISPS.list) w.sp.visible = false; WISPS.light.intensity = 0;
+    if (on && !PLAY && (WISPS.t -= dt) <= 0) { const gy = LANDMARKS.find(L => L.model === 'graveyard'); if (gy) wispsAt(gy.x*0.93, gy.z*0.93); else WISPS.t = 30; }
+    return;
+  }
+  const pl = playerXZ(), d = Math.hypot(WISPS.c.x - pl.x, WISPS.c.z - pl.z), t = performance.now()/1000;
+  if (d < 9) {   // you got close: they drift off toward something you haven't found yet
+    if (!WISPS.lead) { const target = [...EVID.filter(e => !e.got && e.on()), ...MYST.flatMap(m => m.clues.filter(c => !c.read && c.pos))].map(o => o.pos ? o.pos() : V(o.x, 0, o.z)).sort((a, b) => a.distanceTo(WISPS.c) - b.distanceTo(WISPS.c))[0]; WISPS.lead = target || WISPS.home; if (!WISPS.toldLead) { WISPS.toldLead = true; toast('The lights drift away from you... slowly, like they want you to follow.'); } }
+    const dir = V(WISPS.lead.x - WISPS.c.x, 0, WISPS.lead.z - WISPS.c.z); const L = dir.length();
+    if (L > 2) WISPS.c.addScaledVector(dir.normalize(), Math.min(L, 3.2*dt)); else { WISPS.lead = null; toast('The lights circle something on the ground, then fade.'); wispsScatter(); return; }
+  }
+  const gy = hillH(WISPS.c.x, WISPS.c.z);
+  for (const w of WISPS.list) {
+    w.p.set(WISPS.c.x + w.off.x + Math.sin(t*0.7 + w.ph)*0.8, gy + w.off.y + Math.sin(t*1.3 + w.ph)*0.3, WISPS.c.z + w.off.z + Math.cos(t*0.6 + w.ph)*0.8);
+    w.sp.position.copy(w.p); w.sp.visible = true; w.sp.material.opacity = 0.65 + 0.35*Math.sin(t*3 + w.ph*2);
+  }
+  WISPS.light.position.set(WISPS.c.x, gy + 1.3, WISPS.c.z); WISPS.light.intensity = 1.1;
+  if (!WISPS.noticed && d < 50) { WISPS.noticed = true; toast('Lights. Floating. Over there.'); }
+}
+
+/* ---------------- evidence: things the monsters leave behind. They glint when your flashlight hits them ---------------- */
+const EVID = [];
+{
+  const R = seeded(9119), M = {
+    tracks: ['Gary\'s footprints', 'Huge, two-toed, a stride of two metres. Something tall walked here barefoot.', 'gary'],
+    hair:   ['A clump of mossy hair', 'Green, damp, smells like a forest floor. Snagged on a branch about 2.5 m up.', 'gary'],
+    dust:   ['Glowing moth dust', 'Silvery powder that glows faintly. It came off something with very big wings.', 'kevin'],
+    scale:  ['A wing scale', 'One scale off a moth wing. It is the size of a playing card.', 'kevin'],
+    slime:  ['Lake slime', 'A trail of grey-green slime from the water. It is warm.', 'lake'],
+    tooth:  ['A tooth', 'Flat, horse-sized, worn smooth. Found on the shore. Somehow it looks disappointed.', 'lake'],
+    cloth:  ['A scrap of black cloth', 'Black wool that doesn\'t reflect your flashlight at all. Torn off a very long coat.', 'hollow'],
+    print:  ['A frost handprint', 'On a tree trunk, higher than your head. The fingers are twice as long as yours. It\'s not freezing tonight.', 'hollow'],
+    ash:    ['Cold blue ash', 'A ring of ash that glows faintly blue. It\'s cold to the touch.', 'wisp'],
+    tape:   ['A cassette: "DO NOT PLAY"', 'Ranger Voss\'s handwriting on the label. Mostly static. At 3:12 someone whispers "tower three, all clear".', null],
+  };
+  const NIGHT_OF = { gary: 1, kevin: 2, lake: 3, hollow: 4, wisp: 5 };
+  const near = (x, z, r0, r1) => { for (let i = 0; i < 30; i++) { const a = R()*TAU, r = r0 + R()*(r1 - r0), px = x + Math.cos(a)*r, pz = z + Math.sin(a)*r; if (!onRoad(px, pz) && !inLake(px, pz) && Math.hypot(px, pz) < WORLD_R - 8) return [px, pz]; } return [x + r0, z]; };
+  const L = m => LANDMARKS.find(q => q.model === m);
+  const spots = PLAY ? Object.keys(M).flatMap((k, i) => [[k, -14 + i*3, -18], [k, -14 + i*3, -21]]) : [
+    ...[0, 1, 2, 3].map(i => ['tracks', ...near(Math.cos(i*1.6 + 0.3)*(RING_R + 20), Math.sin(i*1.6 + 0.3)*(RING_R + 20), 2, 14)]),
+    ...[0, 1].map(i => ['hair', ...near(Math.cos(i*3 + 1)*(RING_R - 22), Math.sin(i*3 + 1)*(RING_R - 22), 0, 10)]),
+    ['dust', ...near(CAMP.x, CAMP.z, 4, 9)], ['dust', ...near(30, -20, 2, 8)], ['scale', ...near(-20, 30, 3, 12)],
+    ['slime', ...near(LAKE.x, LAKE.z, LAKE.r + 2.5, LAKE.r + 4)], ['slime', ...near(LAKE.x, LAKE.z, LAKE.r + 2.5, LAKE.r + 4)], ['tooth', ...near(LAKE.x, LAKE.z, LAKE.r + 2.5, LAKE.r + 5)],
+    ...(L('mine') ? [['cloth', ...near(L('mine').x*0.92, L('mine').z*0.92, 1, 6)]] : []), ...(L('radiotower') ? [['print', ...near(L('radiotower').x*0.93, L('radiotower').z*0.93, 2, 8)]] : []), ['cloth', ...near(HILL.x, HILL.z, HILL.r + 3, HILL.r + 10)],
+    ...(L('graveyard') ? [['ash', ...near(L('graveyard').x*0.94, L('graveyard').z*0.94, 1, 7)], ['ash', ...near(L('graveyard').x*0.94, L('graveyard').z*0.94, 3, 9)]] : []),
+    ...(L('cabin') ? [['tape', ...near(L('cabin').x*0.92, L('cabin').z*0.92, 1, 5)]] : []), ['tape', ...near(HILL.x, HILL.z, 3, 6)],
+  ];
+  const glintT = canvasTex(32, 32, (g) => { g.fillStyle = 'rgba(255,250,220,1)'; g.fillRect(15, 2, 2, 28); g.fillRect(2, 15, 28, 2); const gr = g.createRadialGradient(16, 16, 0, 16, 16, 8); gr.addColorStop(0, 'rgba(255,255,240,1)'); gr.addColorStop(1, 'rgba(255,255,240,0)'); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); }).tex;
+  const mk = (kind) => {
+    const g = new THREE.Group(), add = (geo, m, x, y, z, rx = 0, ry = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, 0); g.add(o); return o; };
+    if (kind === 'tracks') for (let i = 0; i < 4; i++) add(new THREE.CircleGeometry(0.16, 10), lam(0x1c1610), (i % 2 ? 0.25 : -0.25), 0.02, i*1.0, -Math.PI/2).scale.set(1, 2, 1);
+    else if (kind === 'hair') for (let i = 0; i < 5; i++) add(new THREE.SphereGeometry(0.05, 6, 4), lam(0x3f5a2a), rand(-0.08, 0.08), 0.05 + rand(0, 0.05), rand(-0.08, 0.08));
+    else if (kind === 'dust') add(new THREE.CircleGeometry(0.4, 14), basic(0x8f97a8, { transparent: true, opacity: 0.6 }), 0, 0.02, 0, -Math.PI/2);
+    else if (kind === 'scale') add(new THREE.BoxGeometry(0.09, 0.005, 0.13), lam(0xb89a5a), 0, 0.02, 0, 0, 0.4);
+    else if (kind === 'slime') add(new THREE.CircleGeometry(0.5, 14), new THREE.MeshPhongMaterial({ color: 0x4a6a3a, shininess: 80, transparent: true, opacity: 0.8 }), 0, 0.02, 0, -Math.PI/2).scale.set(1, 2.5, 1);
+    else if (kind === 'tooth') add(new THREE.BoxGeometry(0.06, 0.08, 0.05), lam(0xe8e2c8), 0, 0.04, 0);
+    else if (kind === 'cloth') add(new THREE.PlaneGeometry(0.3, 0.2), lam(0x050505, { side: THREE.DoubleSide }), 0, 0.02, 0, -Math.PI/2, 0.5);
+    else if (kind === 'print') { add(new THREE.CylinderGeometry(0.3, 0.35, 2.6, 8), lam(0x3a2a1c), 0, 1.3, 0); add(new THREE.PlaneGeometry(0.16, 0.32), basic(0xcfe6ff, { transparent: true, opacity: 0.8 }), 0, 2.0, 0.31); }
+    else if (kind === 'ash') add(new THREE.RingGeometry(0.2, 0.5, 16), basic(0x4fa8b8, { transparent: true, opacity: 0.55 }), 0, 0.02, 0, -Math.PI/2);
+    else if (kind === 'tape') { add(new THREE.BoxGeometry(0.1, 0.016, 0.065), lam(0x111111), 0, 0.01, 0); add(new THREE.BoxGeometry(0.07, 0.002, 0.03), lam(0xe8e0c8), 0, 0.019, 0); }
+    return g;
+  };
+  for (const [kind, x, z] of spots) {
+    const [name, note, who] = M[kind], g = mk(kind), y = hillH(x, z);
+    g.position.set(x, y, z); g.rotation.y = R()*TAU; scene.add(g);
+    const glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: glintT, transparent: true, depthWrite: false, opacity: 0, fog: false, blending: THREE.AdditiveBlending }));
+    glint.scale.setScalar(0.35); glint.position.set(x, y + (kind === 'print' ? 2.0 : 0.2), z); scene.add(glint);
+    const e = { kind, name, note, who, x, z, g, glint, got: false, on: () => PLAY || !who || NI_N >= NIGHT_OF[who] };
+    EVID.push(e);
+    addLook(() => V(x, y + (kind === 'print' ? 2.0 : 0.1), z), kind === 'tracks' ? 0.9 : 0.45, 'Bag the evidence: ' + name.toLowerCase(), () => {
+      e.got = true; g.visible = false; glint.visible = false; drawCaseWall();
+      tone(740, 0.07, 'triangle', 0.05); tone(1110, 0.1, 'triangle', 0.04, 0.08);
+      toast('EVIDENCE · ' + name + '. ' + note + ' (' + evidenceGot() + ' bagged)');
+    }, { inside: false, world: true, reach: 2.8, ok: () => !e.got && e.on() });
+  }
+}
+const evidenceGot = () => EVID.filter(e => e.got).length;
+function updEvidence(dt) {
+  const t = performance.now()/1000, f = V(); camera.getWorldDirection(f);
+  for (const e of EVID) {
+    const on = !e.got && e.on(); e.g.visible = on;
+    if (!on) { e.glint.visible = false; continue; }
+    const to = V(e.glint.position.x - camera.position.x, e.glint.position.y - camera.position.y, e.glint.position.z - camera.position.z), d = to.length();
+    const lit = torch.intensity > 0 && d < 22 && to.normalize().dot(f) > 0.93;   // in the flashlight beam
+    e.glint.visible = true; e.glint.material.opacity = lit ? 0.5 + 0.5*Math.abs(Math.sin(t*5 + e.x)) : 0;
+  }
+}
+
+/* ---------------- the mysteries of Pine Hollow: 4 mysteries, 3 clues each, left around town and out in the woods ---------------- */
+const MYST = [
+  { id: 'eleven', title: 'Population 12 (11?)', hook: 'The sign says 12. Everybody in town can only name 11 people. Who is the twelfth?',
+    answer: 'The twelfth resident is Gary. The town counted him in 1987, he signed the census himself, and he has a standing coffee order at the diner. He\'s just shy.',
+    clues: [
+      { title: 'The motel register', where: 'motel', body: 'MOTEL REGISTER · ROOM 6\nEvery night since 1987: "G." in very large, careful handwriting.\nPaid in folded socks. The manager accepted.' },
+      { title: 'A diner receipt', where: 'diner', body: 'PINE HOLLOW DINER · ORDER #12\n1 coffee, black, "for the tall one, leave it out back"\nThe mug comes back washed. Every time.' },
+      { title: 'The 1987 census sheet', where: 'cabin', body: 'TOWN CENSUS, 1987 (pinned up inside the old cabin)\n11 names, typed. A twelfth, in moss-green crayon:\n"GARY. 9 FEET. LIKES: SOCKS, QUIET. DISLIKES: FLASH PHOTOGRAPHY."' },
+    ] },
+  { id: 'ranger', title: 'The Ranger Who Stayed', hook: 'Ranger Ellen Voss ran the fire watchtower until 1994, the night she radioed "all clear" and was never seen again.',
+    answer: 'Ellen Voss never left. Every night at 3:12 the radio tower still sends "tower three, all clear", on a channel nobody has used since 1994. The lamp in the watchtower is warm when you get there. She is still keeping watch.',
+    clues: [
+      { title: 'Ranger Voss\'s logbook', where: 'tower', body: 'WATCHTOWER 3 · LOG\n3:10 Lights over the graveyard again. Moving toward the mine.\n3:11 Something tall at the tree line. No face. It is looking up at me.\n3:12 Tower three, all clear.\n(The rest of the pages are blank, but someone keeps dusting the desk.)' },
+      { title: 'A radio transcript', where: 'radiotower', body: 'RADIO TOWER, PRINTOUT, LAST NIGHT\n03:12:00  CH 19  "...tower three, all clear..."\n03:12:04  CH 19  "...tell them to keep the lamp on..."\nCH 19 was shut down in 1994.' },
+      { title: 'A ranger\'s badge', where: 'lake', body: 'A brass badge on the lake shore: E. VOSS · FIRE WATCH.\nIt\'s polished. Somebody has been carrying it around.' },
+    ] },
+  { id: 'mine', title: 'What Came Out of the Mine', hook: 'The old mine was sealed in 1911. Nobody will say why. The sign says KEEP OUT (GARY, THIS MEANS YOU) but it\'s not Gary they\'re worried about.',
+    answer: 'In 1911 the miners broke into a cave that went down further than their ropes. Something very tall walked out, and it has been looking for the way back down ever since. The Hollow Man isn\'t hunting you. He\'s lost. That\'s why he hates being looked at.',
+    clues: [
+      { title: 'The foreman\'s note', where: 'mine', body: 'NAILED TO THE MINE BOARDS, 1911\n"Shaft 4 broke into a cave. Cold air. No bottom.\nThe men say a gentleman in a tall hat walked up out of it and asked the way.\nNobody could see his face. SEAL IT."' },
+      { title: 'A miner\'s helmet', where: 'graveyard', body: 'A dented helmet on a grave from 1911. The stone says: "HE SHOWED IT THE WAY OUT. NOT THE WAY BACK."' },
+      { title: 'A torn map', where: 'lookout', body: 'A map of the valley in pencil. The mine is circled. Arrows lead out from it in every direction, all of them ending in a question mark.\nScrawled across the top: "he walks when you don\'t look".' },
+    ] },
+  { id: 'lights', title: 'Lights Over the Graves', hook: 'Small lights drift over the graveyard on clear nights. People who follow them always seem to find something.',
+    answer: 'The wisps are the lanterns of everyone who ever got lost in these woods. They lead you to whatever you are looking for. They led the 1962 campers home, and they led Ranger Voss back to her tower.',
+    clues: [
+      { title: 'An old headstone', where: 'graveyard', body: 'A headstone with no name. Just: "FOLLOW THE LIGHT. IT KNOWS THE WAY."' },
+      { title: 'A camper\'s journal', where: 'camp', body: 'Left at the campsite: "Lost for two days. Night three: little green lights. We followed them and they led us straight to the road. I swear one of them waved."' },
+      { title: 'A note in the glovebox', where: 'oldcar', body: 'In the abandoned car\'s glovebox:\n"Ran out of gas, 1962. Walking to town. If you\'re reading this, go to the graveyard at night. The lights will walk you home."' },
+    ] },
+];
+const cluesRead = () => MYST.reduce((n, m) => n + m.clues.filter(c => c.read).length, 0);
+const mysteriesSolved = () => MYST.filter(m => m.clues.every(c => c.read)).length;
+{
+  const paperT = canvasTex(64, 80, (g, w, h) => { g.fillStyle = '#ece4cf'; g.fillRect(0, 0, w, h); g.fillStyle = '#7a705c'; for (let y = 12; y < h - 6; y += 8) g.fillRect(8, y, w - 16 - (y*7 % 18), 2); });
+  const L = m => LANDMARKS.find(q => q.model === m);
+  const toward = (L0, k, side = 0) => { const r = Math.hypot(L0.x, L0.z), a = Math.atan2(L0.z, L0.x) + side; const rr = r - k; return [Math.cos(a)*rr, Math.sin(a)*rr]; };
+  const WHERE = {
+    motel: () => [-12, 7.2], diner: () => [-6, -6.4], cabin: () => L('cabin') && toward(L('cabin'), 7), radiotower: () => L('radiotower') && toward(L('radiotower'), 5),
+    lake: () => [LAKE.x + LAKE.r + 2.6, LAKE.z], mine: () => L('mine') && toward(L('mine'), 9), graveyard: () => L('graveyard') && toward(L('graveyard'), 6, 0.03), lookout: () => L('lookout') && toward(L('lookout'), 6),
+    camp: () => [CAMP.x + 2.5, CAMP.z - 2.5], oldcar: () => L('oldcar') && toward(L('oldcar'), -2.5), tower: () => 'tower',
+  };
+  let playI = 0, graveN = 0;
+  for (const m of MYST) for (const c of m.clues) {
+    let at = WHERE[c.where] ? WHERE[c.where]() : null;
+    if (c.where === 'graveyard' && at) { const L0 = L('graveyard'); at = toward(L0, 6, graveN++ ? -0.04 : 0.03); }
+    if (PLAY && at !== 'tower') { at = [-16 + playI*3.2, -12]; playI++; }   // playground: all in a row
+    if (!at) continue;
+    let pos;
+    if (at === 'tower') pos = V(HILL.x + 0.9, TOWER_TOP + 0.9, HILL.z - 1.4);
+    else {
+      const [x, z] = at, y = hillH(x, z) + (c.where === 'diner' ? 0.48 : 0.75);
+      if (c.where !== 'diner') { const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, y - 0.05, 0.08), lam(0x4a3a2a)); post.position.set(x, (y - 0.05)/2 + hillH(x, z)*0.0, z); scene.add(post); }
+      pos = V(x, y, z);
+    }
+    const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.32), lam(0xffffff, { map: paperT.tex, side: THREE.DoubleSide, emissive: 0x15130e }));
+    paper.position.copy(pos).add(V(0, 0.01, 0)); paper.rotation.x = -Math.PI/2 + 0.25; paper.rotation.z = Math.random()*TAU; scene.add(paper);
+    c.pos = () => pos; c.paper = paper;
+    addLook(() => pos, 0.3, () => c.read ? 'Read again: ' + c.title : 'Read: ' + c.title, () => {
+      const first = !c.read; c.read = true; drawCaseWall();
+      const solvedNow = first && m.clues.every(q => q.read);
+      openNote(c.title.toUpperCase(), c.body + '\n\n· ' + m.title + ' · clue ' + m.clues.filter(q => q.read).length + ' of 3' + (solvedNow ? '\n\nMYSTERY SOLVED: ' + m.answer : ''));
+      if (first) { tone(520, 0.08, 'triangle', 0.04); tone(780, 0.12, 'triangle', 0.04, 0.1); }
+    }, { inside: false, world: true, reach: 2.6 });
+  }
+}
+
+/* ---------------- the case wall in the garage: everything you've found, in one place ---------------- */
+const caseWall = canvasTex(768, 448, () => {});
+{
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.5), lam(0xffffff, { map: caseWall.tex }));
+  m.rotation.y = Math.PI; m.position.set(GX0 + 1.8, 1.9, GZ1 - 0.02); scene.add(m);
+  addLook(() => V(GX0 + 1.8, 1.9, GZ1 - 0.05), 1.2, 'Look at the case wall', () => openNote('THE CASE WALL', MYST.map(q => { const n = q.clues.filter(c => c.read).length; return (n === 3 ? '✔ ' : '· ') + q.title + ' (' + n + '/3)\n   ' + (n === 3 ? q.answer : q.hook); }).join('\n\n') + '\n\nEVIDENCE BAGGED: ' + evidenceGot() + ' of ' + EVID.length), { inside: false, world: true, reach: 3.2 });
+}
+function drawCaseWall() {
+  const g = caseWall.ctx, W = 768, H = 448;
+  g.fillStyle = '#8a6a44'; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${60 + Math.random()*40},${40 + Math.random()*30},20,.25)`; g.fillRect(Math.random()*W, Math.random()*H, 2, 2); }
+  g.fillStyle = '#ece4cf'; g.font = "30px 'Special Elite', Georgia, serif"; g.textAlign = 'left'; g.fillText('PINE HOLLOW · CASE WALL', 24, 44);
+  MYST.forEach((m, i) => {
+    const x = 24 + (i % 2)*372, y = 70 + Math.floor(i/2)*170, n = m.clues.filter(c => c.read).length;
+    g.fillStyle = n === 3 ? '#f2e6a8' : '#ece4cf'; g.save(); g.translate(x + 170, y + 70); g.rotate((i - 1.5)*0.02); g.fillRect(-170, -70, 340, 150); g.restore();
+    g.fillStyle = '#2b2519'; g.font = "22px 'Special Elite', Georgia, serif"; g.fillText(m.title, x + 12, y + 30);
+    g.font = '17px monospace'; m.clues.forEach((c, k) => g.fillText((c.read ? '[x] ' + c.title : '[ ] ???'), x + 12, y + 62 + k*24));
+    if (n === 3) { g.fillStyle = '#c23a2a'; g.font = "bold 26px 'Special Elite', Georgia, serif"; g.fillText('SOLVED', x + 220, y + 130); }
+    g.fillStyle = '#c23a2a'; g.beginPath(); g.arc(x + 170, y + 8, 7, 0, TAU); g.fill();
+  });
+  g.strokeStyle = 'rgba(194,58,42,.8)'; g.lineWidth = 3; g.beginPath(); g.moveTo(194, 78); g.lineTo(566, 78); g.lineTo(566, 248); g.lineTo(194, 248); g.stroke();   // red string
+  g.fillStyle = '#ece4cf'; g.font = '20px monospace'; g.fillText('EVIDENCE: ' + evidenceGot() + ' / ' + EVID.length, 24, H - 18);
+  caseWall.tex.needsUpdate = true;
+}
+drawCaseWall();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawCaseWall);
+
+/* ---------------- the ending (Night 5): get back to town and get on the news. The monsters try to stop you ---------------- */
+const ENDING = { done: false, started: false, t: 8, n: 0 };
+const NEWS = { x: -20, z: -2.5 };
+const escapeOn = () => !PLAY && NI_N === NIGHTS.length && !ENDING.done && GOALS.find((g, i) => !goalDone[i]) === GOAL_POOL.news;
+if (!PLAY) {   // the Channel 5 news van, parked on the main street
+  const g = new THREE.Group(); g.position.set(NEWS.x, 0, NEWS.z); g.rotation.y = Math.PI/2; scene.add(g);
+  const sideT = canvasTex(512, 192, (c, w, h) => { c.fillStyle = '#e8e6df'; c.fillRect(0, 0, w, h); c.fillStyle = '#1f4fa0'; c.fillRect(0, h - 46, w, 26); c.fillStyle = '#c23a2a'; c.font = 'bold 84px sans-serif'; c.fillText('5', 30, 110); c.fillStyle = '#1f4fa0'; c.font = 'bold 46px sans-serif'; c.fillText('CHANNEL 5', 110, 80); c.font = '28px sans-serif'; c.fillText('PINE HOLLOW NEWS', 112, 118); });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.3, 5.2), [lam(0xffffff, { map: sideT.tex }), lam(0xffffff, { map: sideT.tex }), lam(0xe8e6df), lam(0x333333), lam(0xe8e6df), lam(0xe8e6df)]);
+  body.position.y = 1.55; g.add(body);
+  for (const [x, z] of [[-1, -1.7], [1, -1.7], [-1, 1.7], [1, 1.7]]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.3, 14), lam(0x151515)); w.rotation.z = Math.PI/2; w.position.set(x, 0.4, z); g.add(w); }
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.2, 6), lam(0x8a8d92)); mast.position.set(0, 3.7, 1.2); g.add(mast);
+  const dish = new THREE.Mesh(new THREE.SphereGeometry(0.6, 14, 6, 0, TAU, 0, 1.1), lam(0xdedede, { side: THREE.DoubleSide })); dish.position.set(0, 4.9, 1.2); dish.rotation.x = -0.8; g.add(dish);
+  const lamp = new THREE.PointLight(0xfff1d0, 1.0, 10, 1.5); lamp.position.set(-1.6, 2.6, 0); g.add(lamp);
+  BLD.push({ x0: NEWS.x - 2.7, x1: NEWS.x + 2.7, z0: NEWS.z - 1.15, z1: NEWS.z + 1.15, name: 'news van' });
+  addLook(() => V(NEWS.x, 1.5, NEWS.z + 1.3), 1.4, () => escapeOn() ? 'GO LIVE: tell Channel 5 everything' : 'Knock on the Channel 5 van', () => {
+    if (!escapeOn()) { thud(0.3, 400); toast(ENDING.done ? 'The reporter waves. "You\'re famous now. Go to bed."' : '"Proof," says the reporter, not looking up. "Come back with PROOF. Photos. Evidence. The whole story."'); return; }
+    ENDING.done = true; gary.state = 'away'; gary.t = 999; kevin.state = 'away'; kevin.t = 999; hollowVanish(); WISPS.vis = false;
+    tone(523, 0.15, 'triangle', 0.06); tone(659, 0.15, 'triangle', 0.06, 0.15); tone(784, 0.3, 'triangle', 0.06, 0.3);
+    const stars = Object.values(BEST).reduce((a, b) => a + b, 0);
+    openNote('CHANNEL 5 · LIVE FROM PINE HOLLOW', 'The red light comes on. Your hands are shaking. You hold up the photos.\n\n"Folks, I don\'t know how to say this. They\'re real. All of them."\n\n' +
+      'Photos on the air: ' + stars + ' stars\' worth · evidence bagged: ' + evidenceGot() + ' · mysteries solved: ' + mysteriesSolved() + ' of ' + MYST.length + '\n\n' +
+      'Out past the tree line, something very tall takes off its hat. Somewhere a moth the size of a door lands on the dish. In the lake, something sighs.\n\nThe next morning the sign says POP. 12. Somebody has crossed out the "(11?)".\n\nTHE END\nThanks for playing Van Helsing.');
+    nightsDone.add(NI_N); try { localStorage.setItem('vh_nights_done', JSON.stringify([...nightsDone])); } catch (e) {} drawNightRows();
+  }, { inside: false, world: true, reach: 4 });
+}
+function updEscape(dt) {
+  if (!escapeOn()) return;
+  const pl = playerXZ(), dTown = Math.hypot(pl.x - NEWS.x, pl.z - NEWS.z);
+  if (!ENDING.started) { ENDING.started = true; ENDING.t = 6; toast('You have the proof. Now get it to Channel 5, the news van in town. They know. They are coming.'); }
+  if (dTown < 12) return;   // they won't follow you right up to the cameras
+  if ((ENDING.t -= dt) > 0) return;
+  ENDING.t = rand(11, 17); ENDING.n++;
+  const f = V(); camera.getWorldDirection(f); const fa = Math.atan2(f.x, f.z);
+  const pick = ENDING.n % 3;
+  if (pick === 0 || P.mode === 'drive') {   // Gary steps out ahead of you, then charges
+    const d = P.mode === 'drive' ? 45 : 22, a = fa + rand(-0.3, 0.3);
+    Object.assign(gary, { x: pl.x + Math.sin(a)*d, z: pl.z + Math.cos(a)*d, vis: true, state: 'charge', t: 7, swipeT: 0 }); gary.g.visible = true; mhp.gary = HP.gary;
+    toast(P.mode === 'drive' ? 'GARY. In the road. He is not moving.' : 'Branches snapping. Something big is coming. FAST.'); whoop(0.12);
+  } else if (pick === 1) {   // the Hollow Man, much closer than usual
+    hollowAppear(rand(11, 15)); toast('He\'s between you and town.');
+  } else {                   // Kevin dives out of the sky
+    const a = fa + Math.PI + rand(-0.5, 0.5); Object.assign(kevin, { x: pl.x + Math.sin(a)*25, z: pl.z + Math.cos(a)*25, y: 9, vis: true, state: 'dive', t: 6, swipeT: 0 }); kevin.g.visible = true;
+    toast('Wingbeats behind you. Huge ones.');
+  }
+}
+
 /* ---------------- test panel (P): spawn monsters, god mode, teleport. The playground opens with daylight ---------------- */
 function fwdSpot(d) { const pl = playerXZ(), f = V(); camera.getWorldDirection(f); f.y = 0; if (f.lengthSq() < 1e-4) f.set(0, 0, -1); f.normalize(); return { x: pl.x + f.x*d, z: pl.z + f.z*d }; }
 function faceMe(m) { const pl = playerXZ(); m.yaw = Math.atan2(pl.x - m.x, pl.z - m.z); }
@@ -3577,7 +4015,10 @@ const TEST_ACTIONS = {
   kevin:    ['Kevin the moth', () => { const s = fwdSpot(18); Object.assign(kevin, s, { y: 6, state: 'seek', t: 60, vis: true }); kevin.g.visible = true; mhp.kevin = HP.kevin; }],
   lake:     ['Lake Thing (takes you there)', () => { tp(LAKE.x, LAKE.z + LAKE.r + 4, 'At the lake. Watch the water.'); Object.assign(lakeThing, { x: LAKE.x, z: LAKE.z, state: 'rising' }); mhp.lake = HP.lake; }],
   peepers:  ['Peepers (takes you there)', () => tp(-4, -32, 'The peepers are in the bushes ahead. Walk up close.')],
-  away:     ['Send every monster away', () => { Object.assign(gary, { state: 'away', t: 30 }); Object.assign(kevin, { state: 'away', t: 40 }); if (lakeThing.state !== 'under') lakeThing.state = 'sinking'; }],
+  hollow:   ['The Hollow Man', () => { TEST_ALLOW.add('hollow'); hollowAppear(18); }],
+  wisps:    ['The wisps', () => { TEST_ALLOW.add('wisp'); const sp = fwdSpot(14); wispsAt(sp.x, sp.z); }],
+  tptower:  ['Teleport: the watchtower hill', () => tp(HILL.x, HILL.z + 5, 'At the foot of the watchtower. E at the stairs to climb.')],
+  away:     ['Send every monster away', () => { Object.assign(gary, { state: 'away', t: 30 }); Object.assign(kevin, { state: 'away', t: 40 }); if (lakeThing.state !== 'under') lakeThing.state = 'sinking'; hollowVanish(); WISPS.vis = false; }],
   freeze:   [() => TEST.freeze ? 'Unfreeze monsters' : 'Freeze monsters', () => { TEST.freeze = !TEST.freeze; }],
   god:      [() => TEST.god ? 'God mode: ON' : 'God mode: off', () => { TEST.god = !TEST.god; }],
   refill:   ['Heal, warm up, refill traps', () => { P.hp = 100; P.warm = 100; trapsHeld = TRAP_MAX; drawHotbar(); }],
@@ -3630,6 +4071,9 @@ if (PLAY) {
   $('#startBtn').addEventListener('click', () => setTimeout(() => toast('Playground. Press P for the test panel: spawn monsters, god mode, day and night.'), 300));
 }
 $('#playBtn').addEventListener('click', () => setMode(PLAY ? 'game' : 'play'));
+for (const id of ['#nightRowT', '#nightRowP']) $(id).addEventListener('click', e => { const b = e.target.closest('button[data-n]'); if (!b) return; e.stopPropagation(); setNight(+b.dataset.n, ui !== 'title'); if (ui === 'pause') { hidePause(); lock(true); } });
+drawNightRows(); applyNightLook();
+if (!PLAY) $('#startBtn').addEventListener('click', () => setTimeout(() => toast('NIGHT ' + NI_N + ' · ' + NI.name.toUpperCase() + '. ' + NI.blurb), 600));
 $('#startBtn').addEventListener('click', () => {
   if (TOUCH) { try { const el = document.documentElement, r = (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el); if (r && r.catch) r.catch(() => {}); } catch (e) {} }   // full screen on phones, if the browser allows it
   $('#title').hidden = true; $('#hud').hidden = false; ui = null;
@@ -3648,7 +4092,7 @@ function setShadows() {
   });
 }
 setShadows();
-window.__vanDebug = { scene, torch, torchSpill, answerDeskPhone, get deskPhone() { return deskPhone; }, setRing: () => { deskRingT = 0; }, CURTAINS, cabCurtain, doorCurtains, setCurtain, knockedOut, GARAGE, TRAPS, TRAPPED, KO, applyHit, shoot, placeTrap, mhp, hurtMe, get trapsHeld() { return trapsHeld; }, aimInfo: () => [aim, aimHeld, aimShot, aimHold, held, pendingPhoto], van, P, interact, keys, rearDoors, photos, gary, kevin, lakeThing, PEEPERS, SOCKS, BEST, NET, LAKE, camp, TRAILCAMS, TC: () => TRAILCAMS, placeTrailCam, makeTrailCam, LOOK, lookTarget, garyFlee, tvObj: () => tv, useItem, selectItem, LAD, get held() { return held; } };
+window.__vanDebug = { get dbg() { return { NI_N, GOALS, goalDone, GOAL_POOL, ENDING, escapeOn, hollow, WISPS, EVID, MYST, HILL, TOWER_TOP, setNight, LOOK, NEWS }; }, scene, torch, torchSpill, answerDeskPhone, get deskPhone() { return deskPhone; }, setRing: () => { deskRingT = 0; }, CURTAINS, cabCurtain, doorCurtains, setCurtain, knockedOut, GARAGE, TRAPS, TRAPPED, KO, applyHit, shoot, placeTrap, mhp, hurtMe, get trapsHeld() { return trapsHeld; }, aimInfo: () => [aim, aimHeld, aimShot, aimHold, held, pendingPhoto], van, P, interact, keys, rearDoors, photos, gary, kevin, lakeThing, PEEPERS, SOCKS, BEST, NET, LAKE, camp, TRAILCAMS, TC: () => TRAILCAMS, placeTrailCam, makeTrailCam, LOOK, lookTarget, garyFlee, tvObj: () => tv, useItem, selectItem, LAD, get held() { return held; } };
 requestAnimationFrame(frame);
 })();
 </script>

@@ -264,6 +264,30 @@ if os.path.exists(HUNTER):
         nodes.append({'name': name, 'parent': parent, 'pos': [round(q, 4) for q in G(rel)], 'parts': {m: P for m, (P, _) in parts.get(bone, {}).items()}})
     out['models']['player'] = {'nodes': nodes, 'anchors': {}, 'size': [round((max(xs) - min(xs))*k, 3), HUNTER_HEIGHT, 0]}
     print('HUNTER', len(me.loop_triangles), 'tris', {n['name']: sum(len(P['i'])//3 for P in n['parts'].values()) for n in nodes})
+# YOUR steering wheel (Downloads/"STEERING WHEEL.blend") replaces the made-up one in the van. In your file the wheel is
+# flat on top (z = -0.23 to 0.16) with the column going down -Z. Turned so the column points away from the driver like
+# the old one, scaled to 44 cm across, and split in two: the column stays put, the wheel turns when you steer.
+WHEELF = os.path.join(DL, 'STEERING WHEEL.blend')
+if os.path.exists(WHEELF):
+    bpy.ops.wm.open_mainfile(filepath=WHEELF)
+    dg = bpy.context.evaluated_depsgraph_get(); bm = bmesh.new()
+    for o in [o for o in bpy.context.scene.objects if o.type == 'MESH']:
+        me = o.evaluated_get(dg).to_mesh(); me.transform(o.matrix_world); t = bmesh.new(); t.from_mesh(me)
+        m2 = bpy.data.meshes.new('t'); t.to_mesh(m2); t.free(); bm.from_mesh(m2)
+    cut = -0.235; rim = max((v.co.x**2 + v.co.y**2)**0.5 for v in bm.verts if v.co.z > cut)
+    zc = (max(v.co.z for v in bm.verts) + cut)/2; k = 0.22/rim
+    for f in bm.faces: f.material_index = 1 if f.calc_center_median().z > cut else 0
+    bm.transform(Matrix.Rotation(math.pi/2, 4, 'X') @ Matrix.Scale(k, 4) @ Matrix.Translation((0, 0, -zc)))
+    for f in bm.faces: f.smooth = True
+    for e in bm.edges: e.smooth = len(e.link_faces) == 2 and e.calc_face_angle(math.pi) < math.radians(35)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    me = bpy.data.meshes.new('sw'); bm.to_mesh(me); bm.free()
+    halves = tris_by_material(me, ['col', 'wheel'])
+    out['materials']['swdark'] = {'c': '#1d1e21', 'e': 0}
+    out['models']['steeringwheel'] = {'nodes': [
+        {'name': 'column', 'parent': None, 'pos': [0, 0, 0], 'parts': {'swdark': halves['col']}},
+        {'name': 'wheel', 'parent': 'column', 'pos': [0, 0, 0], 'parts': {'swdark': halves['wheel']}}], 'anchors': {}}
+    print('WHEEL', {n: len(p['i'])//3 for n, p in halves.items()}, 'scale', round(k, 3))
 # the desk phone from Blend Swap (Downloads/Phone.zip, CC0): sits on the counter in the van and rings with tips
 PHONE_ZIP = os.path.join(DL, 'Phone.zip')
 if os.path.exists(PHONE_ZIP):
