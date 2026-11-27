@@ -193,6 +193,7 @@ body.touch #players,body.touch #netStatus{display:none}
       <p class="msg" id="mpMsg" role="status"></p>
     </div>
     <p class="kicker" id="touchHelp" hidden style="letter-spacing:.06em;text-transform:none;font-size:20px;color:var(--text);margin:0">On a phone: turn it sideways. Left thumb moves (or drives), drag the right side to look, E uses whatever you're looking at.</p>
+    <p class="kicker" style="letter-spacing:.04em;text-transform:none;font-size:13px;opacity:.7;margin:0">Van TVs: <a href="https://www.blendswap.com/blends/view/92822" target="_blank" rel="noopener" style="color:inherit">"CRT TV"</a> by hecc (CC BY), textures from Poliigon · camera: Nikon D7100 by swmo (CC0) · desk phone: Blend Swap #79476 (CC0)</p>
     <dl class="keys">
       <dt class="h">ON FOOT</dt>
       <dt>WASD · Mouse</dt><dd>walk and look · Shift to run</dd>
@@ -3211,6 +3212,41 @@ for (const [i, D] of rearDoors.entries()) {
 }
 addLook(local(0, FLOOR_Y + 1.5, CAB_CURTAIN_Z), 0.9, () => cabCurtain.open ? 'Close the cab curtain' : 'Open the cab curtain', () => { setCurtain(cabCurtain, !cabCurtain.open); swish(); });
 function swish() { tone(220, 0.18, 'triangle', 0.015); tone(180, 0.22, 'triangle', 0.012, 0.06); }
+// ---- the desk phone on the dashboard (Blend Swap, CC0). Now and then it rings: somebody out there has seen something ----
+let deskPhone = null, deskRingT = 70, deskRinging = false;
+function clockFromVan(x, z) {          // "at your 2 o'clock", with 12 o'clock straight out the front of the van
+  const h = van.heading, dx = x - van.x, dz = z - van.z;
+  const fwd = -dx*Math.sin(h) - dz*Math.cos(h), right = dx*Math.cos(h) - dz*Math.sin(h);
+  return ((Math.round(Math.atan2(right, fwd)/(Math.PI/6)) % 12) + 12) % 12 || 12;
+}
+function phoneTip() {
+  const far = (x, z) => Math.round(Math.hypot(x - van.x, z - van.z)/10)*10;
+  const tips = [];
+  if (gary.vis) tips.push('"...it\'s tall. Real tall. About ' + far(gary.x, gary.z) + ' meters from your van, your ' + clockFromVan(gary.x, gary.z) + ' o\'clock. It\'s just... standing." *click*');
+  if (kevin.vis) tips.push('"There\'s a moth. A BIG moth. ' + far(kevin.x, kevin.z) + ' meters out, ' + clockFromVan(kevin.x, kevin.z) + ' o\'clock. It ate my porch light." *click*');
+  if (lakeThing.state !== 'under') tips.push('"The lake is... breathing. ' + far(lakeThing.x, lakeThing.z) + ' meters, ' + clockFromVan(lakeThing.x, lakeThing.z) + ' o\'clock. Bring a towel." *click*');
+  if (tips.length) return pick(tips);
+  return pick(['"Is this Van Helsing? It\'s quiet out there. Too quiet." *click*', '(slow breathing) "...nice van." *click*', '"Did you leave socks in the woods? Something is folding them." *click*',
+    '"Your 3 o\'clock. No, YOUR 3 o\'clock." *click*', 'Static. Then, very far away, a whoop.']);
+}
+function answerDeskPhone() {
+  if (deskRinging) { deskRinging = false; deskRingT = rand(60, 120); click(); toast(phoneTip()); }
+  else { tone(425, 1.0, 'sine', 0.035); toast('Dial tone. The sticker on the handset says: "HQ. DON\'T CALL HQ."'); }
+}
+if (CM.models.deskphone && DASHB) {   // on the passenger side of the dashboard, like an old car phone
+  deskPhone = buildModel('deskphone').root;
+  deskPhone.position.set(DASHB.x1 - 0.45, DASHB.y1, (DASHB.z0 + DASHB.z1)/2 + 0.05); VAN.add(deskPhone);
+  addLook(() => VAN.localToWorld(deskPhone.position.clone().add(V(0, 0.05, 0))), 0.28, () => deskRinging ? 'Answer the phone' : 'Pick up the phone', answerDeskPhone);
+}
+function updDeskPhone(dt) {
+  if (!deskPhone || ui !== null) return;
+  const near = Math.hypot(P.x - van.x, P.z - van.z) < 9;
+  if (!deskRinging) { if (near) deskRingT -= dt; if (deskRingT <= 0) { deskRinging = true; deskRingT = 16; } return; }
+  const t = performance.now()/1000;
+  if (Math.floor(t*2) % 3 === 0 && Math.floor(t*12) % 2 === 0) tone(Math.floor(t*12) % 4 ? 1180 : 940, 0.05, 'square', 0.012);   // brrring
+  deskPhone.rotation.z = Math.floor(t*2) % 3 === 0 ? Math.sin(t*90)*0.02 : 0;                                                     // it rattles on the counter
+  if ((deskRingT -= dt) <= 0) { deskRinging = false; deskRingT = rand(50, 100); deskPhone.rotation.z = 0; }
+}
 addLook(local(...FRIDGE), 0.4, 'Open the fridge', () => { tone(60, 0.4, 'sine', 0.05); toast(pick(['A pickle jar, a mystery tupperware, and Rick\'s "DO NOT EAT" sandwich.', 'One (1) soda. You take it. Rick will know.', 'It\'s humming. You close it quickly.', 'Bait: three hot dogs labelled "FOR GARY".'])); });
 const APP = partBox('appliance');
 if (APP) addLook(local(...centre(APP)), 0.25, () => P.coffee > 0 ? 'Coffee is already in you' : 'Make coffee', () => {
@@ -3339,13 +3375,13 @@ function frame(now) {
     drawTV(dt);
     updItems(dt);
     updGary(dt); updKevin(dt); updLake(dt); updPeepers();
-    updCombat(dt); updGarage(dt); updCurtains(dt);
+    updCombat(dt); updGarage(dt); updCurtains(dt); updDeskPhone(dt);
     updTrailCams(dt);
     updFeeds(dt);
     updWorldFx(dt);
     updWarmth(dt);
   } else if (ui !== 'title') {           // paused or reading: the world (and your friends) keep going
-    updVan(dt); updGary(dt); updKevin(dt); updLake(dt); updWorldFx(dt); updCombat(dt); updGarage(dt); updCurtains(dt);
+    updVan(dt); updGary(dt); updKevin(dt); updLake(dt); updWorldFx(dt); updCombat(dt); updGarage(dt); updCurtains(dt); updDeskPhone(dt);
   } else if (ui === 'title') {
     updWorldFx(dt);
     titleT += dt;
@@ -3422,7 +3458,7 @@ $('#startBtn').addEventListener('click', () => {
   $('#title').hidden = true; $('#hud').hidden = false; ui = null;
   initAudio(); lock(true); canvas.focus();
 });
-window.__vanDebug = { CURTAINS, cabCurtain, doorCurtains, setCurtain, knockedOut, GARAGE, TRAPS, TRAPPED, KO, applyHit, shoot, placeTrap, mhp, hurtMe, get trapsHeld() { return trapsHeld; }, aimInfo: () => [aim, aimHeld, aimShot, aimHold, held, pendingPhoto], van, P, interact, keys, rearDoors, photos, gary, kevin, lakeThing, PEEPERS, SOCKS, BEST, NET, LAKE, camp, TRAILCAMS, TC: () => TRAILCAMS, placeTrailCam, makeTrailCam, LOOK, lookTarget, garyFlee, tvObj: () => tv, useItem, selectItem, LAD, get held() { return held; } };
+window.__vanDebug = { answerDeskPhone, get deskPhone() { return deskPhone; }, setRing: () => { deskRingT = 0; }, CURTAINS, cabCurtain, doorCurtains, setCurtain, knockedOut, GARAGE, TRAPS, TRAPPED, KO, applyHit, shoot, placeTrap, mhp, hurtMe, get trapsHeld() { return trapsHeld; }, aimInfo: () => [aim, aimHeld, aimShot, aimHold, held, pendingPhoto], van, P, interact, keys, rearDoors, photos, gary, kevin, lakeThing, PEEPERS, SOCKS, BEST, NET, LAKE, camp, TRAILCAMS, TC: () => TRAILCAMS, placeTrailCam, makeTrailCam, LOOK, lookTarget, garyFlee, tvObj: () => tv, useItem, selectItem, LAD, get held() { return held; } };
 requestAnimationFrame(frame);
 })();
 </script>

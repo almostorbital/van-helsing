@@ -614,6 +614,8 @@ box('map', 1.183, 1.19, -1.35, 0.35, 1.42, 2.02, 'map')
 
 # your TV, standing on the counter and facing into the van, plus two smaller copies of it as the work monitors
 TV_FILE = os.path.join(os.path.expanduser('~'), 'Downloads', 'tv.blend')
+CRT_FILE = os.path.join(os.path.expanduser('~'), 'Downloads', 'crt tv.blend')   # the CRT from make_crt_tv.py wins if it's there
+if os.path.exists(CRT_FILE): TV_FILE = CRT_FILE
 TVS = [  # name, width, y position, screen material name (the game shows something different on each)
     ('tv', 0.9, -2.05, 'screen'),
     ('monitor periscope', 0.5, -0.95, 'screen periscope'),
@@ -635,7 +637,7 @@ if os.path.exists(TV_FILE):
             sz = width / dims
             o.scale = [v * sz for v in base.scale]
             o.rotation_euler = (0, 0, math.pi)              # screen faces into the van
-            o.location = (0.97 if width < 0.8 else 0.95, y, 0.8 - lo_z * sz)
+            o.location = (min(0.97 if width < 0.8 else 0.95, 1.17 - base.dimensions.x * sz / 2), y, 0.8 - lo_z * sz)   # a deep TV backs up to the wall
 
 # a lower van: squash the inside down to fit under its roof (V['inside_z'] = how much)
 IZ = V.get('inside_z') if SHELL else None

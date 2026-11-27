@@ -42,10 +42,16 @@ Browsers connect to each other directly (WebRTC through the free [PeerJS](https:
 - `models/` holds the 3D models the game loads, exported from Blender:
   - `truck.js`: the van, from `blender/make_truck.py`
   - `creatures.js`: monsters, trees, town, landmarks, van furniture, from `blender/make_creatures.py`
-  - `items.js`: the hand-made flashlight, camera and cryptometer, from `blender/use_items.py`
+  - `items.js`: the flashlight, camera (the Nikon), cryptometer, tires, roof cam and desk phone, from `blender/use_items.py`
 - The `blender/` scripts build the `.blend` files and export them. Run them with Blender 4.4:
 
 ```
 blender --background --python blender/make_creatures.py
 blender --background --python blender/use_creatures.py
 ```
+
+## Credits
+
+- Van TVs and monitors: ["CRT TV"](https://www.blendswap.com/blends/view/92822) by hecc on Blend Swap, CC BY. Its textures are from Poliigon. Converted by `blender/make_crt_tv.py`.
+- Held camera: "Nikon D7100 SLR Camera + Nikkor 50mm 1.8D Lens" by swmo on Blend Swap (#77959), CC0.
+- Desk phone in the van: "Phone" on Blend Swap (#79476), CC0.

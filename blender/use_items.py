@@ -1,4 +1,4 @@
-# Turns YOUR held-item models (Downloads/flashlight.blend, camera.blend, cryptometer.blend), your tyre (TIRE.blend) and your roof camera (roof camera.blend) into models/items.js.
+# Turns the held-item models (Downloads/flashlight.blend, the Nikon zip or camera.blend, cryptometer.blend), your tyre (TIRE.blend) and your roof camera (roof camera.blend) into models/items.js.
 # Your files are only read. Each model is simplified (they're very detailed), turned to face forward in your hand,
 # and scaled to real size. Run it again after you change one:
 #   "C:\Program Files\Blender Foundation\Blender 4.4\blender.exe" --background --python blender/use_items.py
@@ -10,18 +10,27 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'models', '
 # file, game name, which way the front points in your file (turned to face away from you), real length in metres, colour
 ITEMS = [
     ('flashlight.blend', 'flash', 'Y', 0.24, '#2b2e33'),     # the light end points +Y
-    ('camera.blend', 'camera', 'X', 0.15, '#1f2023'),        # the lens points +X
+    # the Nikon D7100 from Blend Swap (CC0, by swmo), straight out of its zip: just the body and lens; the lens points +Y
+    ('Nikon D7100 SLR Camera  Nikkor 50mm 1.8D Lens.zip/NikonD7100.blend', 'camera', 'Y', 0.15, '#1a1a1c', ('D7100', 'Nikkor50mm1.8D')),
+    ('camera.blend', 'camera', 'X', 0.15, '#1f2023'),        # your own camera, if the Nikon isn't there; the lens points +X
     ('cryptometer.blend', 'emf', '-X', 0.2, '#c9a24a'),      # the bar windows face +X: turned toward you
 ]
 TARGET_TRIS = 3500
 G = lambda v: (v[0], v[2], -v[1])                           # Blender (x, y, z) -> game (x, z, -y)
 
 out = {'materials': {}, 'models': {}}
-for fname, name, front, length, colour in ITEMS:
-    path = os.path.join(DL, fname)
-    if not os.path.exists(path): print('MISSING', path); continue
+import zipfile, tempfile
+for fname, name, front, length, colour, *only in ITEMS:
+    if name in out['models']: continue                      # already have one (the first one found wins)
+    if '.zip/' in fname:                                     # a .blend inside a zip you downloaded
+        zname, inner = fname.split('.zip/'); zpath = os.path.join(DL, zname + '.zip')
+        if not os.path.exists(zpath): print('MISSING', zpath); continue
+        tmp = tempfile.mkdtemp(prefix='item_'); zipfile.ZipFile(zpath).extract(inner, tmp); path = os.path.join(tmp, inner)
+    else:
+        path = os.path.join(DL, fname)
+        if not os.path.exists(path): print('MISSING', path); continue
     bpy.ops.wm.open_mainfile(filepath=path)
-    meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH']
+    meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH' and (not only or o.name in only[0])]
     bm = bmesh.new()
     for o in meshes:
         tmp = bmesh.new(); tmp.from_mesh(o.data); tmp.transform(o.matrix_world)
@@ -155,6 +164,38 @@ if os.path.exists(ROOFCAM):
         'size': [round((head_hi[0] - head_lo[0]), 4), ROOFCAM_HEIGHT, round(head_hi[1] - head_lo[1], 4)],
         'head_box': [[round(q, 4) for q in G([head_lo[0], head_lo[1], head_lo[2] - pivot[2]])], [round(q, 4) for q in G([head_hi[0], head_hi[1], head_hi[2] - pivot[2]])]]}
     print('ROOFCAM', {m: len(p['i'])//3 for n in out['models']['roofcam']['nodes'] for m, p in n['parts'].items()}, 'pivot', pivot, 'anchors', out['models']['roofcam']['anchors'], 'size', out['models']['roofcam']['size'])
+# the desk phone from Blend Swap (Downloads/Phone.zip, CC0): sits on the counter in the van and rings with tips
+PHONE_ZIP = os.path.join(DL, 'Phone.zip')
+if os.path.exists(PHONE_ZIP):
+    tmp = tempfile.mkdtemp(prefix='phone_'); z = zipfile.ZipFile(PHONE_ZIP)
+    inner = next(n for n in z.namelist() if n.endswith('.blend') and '..' not in n); z.extract(inner, tmp)
+    bpy.ops.wm.open_mainfile(filepath=os.path.join(tmp, inner))
+    dg = bpy.context.evaluated_depsgraph_get(); bm = bmesh.new()
+    for o in [o for o in bpy.context.scene.objects if o.type in ('MESH', 'CURVE')]:
+        me = o.evaluated_get(dg).to_mesh(); me.transform(o.matrix_world)
+        dark = []
+        for m in me.materials:
+            c = (m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value if m and m.use_nodes and 'Principled BSDF' in m.node_tree.nodes else (m.diffuse_color if m else (1, 1, 1, 1)))
+            dark.append(sum(c[:3])/3 < 0.15)
+        t = bmesh.new(); t.from_mesh(me)
+        for f in t.faces: f.material_index = 1 if dark and dark[min(f.material_index, len(dark) - 1)] else 0
+        m2 = bpy.data.meshes.new('t'); t.to_mesh(m2); t.free(); bm.from_mesh(m2)
+    lo = [min(v.co[i] for v in bm.verts) for i in range(3)]; hi = [max(v.co[i] for v in bm.verts) for i in range(3)]
+    k = 0.24/max(hi[0] - lo[0], hi[1] - lo[1])            # 24 cm across
+    bm.transform(Matrix.Scale(k, 4) @ Matrix.Translation((-(lo[0] + hi[0])/2, -(lo[1] + hi[1])/2, -lo[2])))
+    for f in bm.faces: f.smooth = True
+    for e in bm.edges: e.smooth = len(e.link_faces) == 2 and e.calc_face_angle(math.pi) < math.radians(40)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    me = bpy.data.meshes.new('phone'); bm.to_mesh(me); bm.free()
+    if len(me.polygons) > 6000:
+        ob = bpy.data.objects.new('phone', me); bpy.context.scene.collection.objects.link(ob)
+        md = ob.modifiers.new('simplify', 'DECIMATE'); md.ratio = 6000/len(me.polygons)
+        me = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+    parts = tris_by_material(me, ['deskphone_body', 'deskphone_dark'])
+    out['materials']['deskphone_body'] = {'c': '#d8d1bf', 'e': 0}; out['materials']['deskphone_dark'] = {'c': '#2a2826', 'e': 0}
+    out['models']['deskphone'] = {'nodes': [{'name': 'deskphone', 'parent': None, 'pos': [0, 0, 0], 'parts': parts}], 'anchors': {},
+                                  'size': [round((hi[0] - lo[0])*k, 3), round((hi[2] - lo[2])*k, 3), round((hi[1] - lo[1])*k, 3)]}
+    print('PHONE', {m: len(p['i'])//3 for m, p in parts.items()}, 'size', out['models']['deskphone']['size'])
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 with open(OUT, 'w') as fh:
     fh.write('// Made by blender/use_items.py from your flashlight, camera, cryptometer, tire and roof camera .blend files.\n')
