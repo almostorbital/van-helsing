@@ -52,6 +52,5 @@ blender --background --python blender/use_creatures.py
 
 ## Credits
 
-- Van TVs and monitors: ["CRT TV"](https://www.blendswap.com/blends/view/92822) by hecc on Blend Swap, CC BY. Its textures are from Poliigon. Converted by `blender/make_crt_tv.py`.
 - Held camera: "Nikon D7100 SLR Camera + Nikkor 50mm 1.8D Lens" by swmo on Blend Swap (#77959), CC0.
 - Desk phone in the van: "Phone" on Blend Swap (#79476), CC0.

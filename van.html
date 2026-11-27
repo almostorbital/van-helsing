@@ -195,7 +195,7 @@ body.touch #players,body.touch #netStatus{display:none}
       <p class="msg" id="mpMsg" role="status"></p>
     </div>
     <p class="kicker" id="touchHelp" hidden style="letter-spacing:.06em;text-transform:none;font-size:20px;color:var(--text);margin:0">On a phone: turn it sideways. Left thumb moves (or drives), drag the right side to look, E uses whatever you're looking at.</p>
-    <p class="kicker" style="letter-spacing:.04em;text-transform:none;font-size:13px;opacity:.7;margin:0">Van TVs: <a href="https://www.blendswap.com/blends/view/92822" target="_blank" rel="noopener" style="color:inherit">"CRT TV"</a> by hecc (CC BY), textures from Poliigon · camera: Nikon D7100 by swmo (CC0) · desk phone: Blend Swap #79476 (CC0)</p>
+    <p class="kicker" style="letter-spacing:.04em;text-transform:none;font-size:13px;opacity:.7;margin:0">Camera: Nikon D7100 by swmo (CC0) · desk phone: Blend Swap #79476 (CC0)</p>
     <dl class="keys">
       <dt class="h">ON FOOT</dt>
       <dt>WASD · Mouse</dt><dd>walk and look · Shift to run</dd>
@@ -821,6 +821,7 @@ function truckMesh(tris, parent, isDoor = false, norms = {}) {
       if (ceil.length) addTris(g, ceil, domeMat);
     } else if (key.startsWith('TAIL')) { // nudge them onto the outside of the door so they show
       const t = addTris(g, arr, tailMat); if (isDoor) t.position.z = 0.05;
+    } else if (CM.models.coffeemaker && ['APPLIANCE', 'COFFEE', 'MUG'].includes(key)) {   // your coffee maker and cups go here instead (below)
     } else if (key.startsWith('SCREEN')) {   // the TVs' own glass: the game puts the live picture there instead (makeScreen), so there's only one
     } else addTris(g, arr, truckMat(name), name, norms[name]);
   }
@@ -906,8 +907,24 @@ BOB.root.position.set(0.55, DASHB ? DASHB.y1 : 1.4, DASH - 0.12); BOB.root.scale
 // fridge (left rear corner)
 {
   const z = REAR - 0.42;
-  const fr = buildModel('fridge').root; fr.position.set(-IW + 0.27, FLOOR_Y, z); VAN.add(fr);
-  walls.push({ x0:-IW, x1:-IW + 0.54, z0:z - 0.3, z1:z + 0.3 });
+  const mine = CM.models.myfridge, sz = mine ? mine.size : null;   // your fridge (centred on its middle, door turned to face into the van)
+  const fr = buildModel(mine ? 'myfridge' : 'fridge').root; VAN.add(fr);
+  if (mine) { fr.rotation.y = -Math.PI/2; fr.position.set(-IW + sz[1]/2 + 0.02, FLOOR_Y + sz[2]/2, z); }   // size is [width, depth, height]
+  else fr.position.set(-IW + 0.27, FLOOR_Y, z);
+  const dx = mine ? sz[1] + 0.02 : 0.54, dz = mine ? sz[0]/2 : 0.3;
+  walls.push({ x0:-IW, x1:-IW + dx, z0:z - dz, z1:z + dz });
+}
+// your coffee maker and cups, where the old box ones were
+if (CM.models.coffeemaker) {
+  const B = partBox('appliance'), M0 = partBox('mug'), cs = CM.models.coffeemaker.size, ms = CM.models.mug ? CM.models.mug.size : [0.13, 0.09, 0.1];
+  if (B) {
+    const side = (B.x0 + B.x1)/2 > 0 ? 1 : -1, cx = (B.x0 + B.x1)/2 + side*0.02, cz = (B.z0 + B.z1)/2;
+    const cm = buildModel('coffeemaker').root; cm.rotation.y = side*Math.PI/2; cm.position.set(cx, B.y0 + cs[2]/2, cz); VAN.add(cm);   // size is [width, depth, height]
+    const mugAt = (x, z, col, rot) => { if (!CM.models.mug) return; const m = buildModel('mug', () => lam(col)).root; m.position.set(x, B.y0 + ms[2]/2, z); m.rotation.y = rot; VAN.add(m); };
+    mugAt(cx - side*cs[1]*0.22, cz, 0xe8e2d0, 0.6);                                   // under the spout
+    if (M0) mugAt((M0.x0 + M0.x1)/2, (M0.z0 + M0.z1)/2, 0xc23a2a, 2.2);              // the old mug's spot
+    mugAt(cx - side*(cs[1]/2 + 0.12), cz - 0.22, 0x3a6a8a, -1.1);                     // and one more
+  }
 }
 // live screens: your TV models. They show TV shows, the roof camera and the trail cameras
 const liveScreens = [];
@@ -2929,15 +2946,12 @@ function sendPresence(now) {
 }
 // walking: legs and arms swing. Your character is modelled in a T-pose, so its arms are first lowered to its sides
 const HUNTER_TPOSE = !!(CM.models.player && CM.models.player.tpose);
-function poseHunter(N, sw) {
+function poseHunter(N, sw) {   // your character's parts are rigid, so the swings stay small to keep the joints closed
   if (!(N['leg.L'] && N['leg.R'] && N['arm.L'] && N['arm.R'])) return;
-  N['leg.L'].rotation.x = sw*0.6; N['leg.R'].rotation.x = -sw*0.6;
-  N['arm.L'].rotation.x = -sw*0.5; N['arm.R'].rotation.x = sw*0.5;
-  if (HUNTER_TPOSE) {
-    N['arm.L'].rotation.z = -1.3; N['arm.R'].rotation.z = 1.3;
-    if (N['fore.L']) N['fore.L'].rotation.y = -0.15 - Math.max(0, -sw)*0.4; if (N['fore.R']) N['fore.R'].rotation.y = 0.15 + Math.max(0, sw)*0.4;
-    if (N['shin.L']) N['shin.L'].rotation.x = -Math.max(0, sw)*0.5; if (N['shin.R']) N['shin.R'].rotation.x = -Math.max(0, -sw)*0.5;
-  }
+  const k = HUNTER_TPOSE ? 1 : 0.55;
+  N['leg.L'].rotation.x = sw*0.6*k; N['leg.R'].rotation.x = -sw*0.6*k;
+  N['arm.L'].rotation.x = -sw*0.5*k; N['arm.R'].rotation.x = sw*0.5*k;
+  if (HUNTER_TPOSE) { N['arm.L'].rotation.z = -1.3; N['arm.R'].rotation.z = 1.3; }
 }
 function makeAvatar(color) {
   const coatM = new THREE.MeshLambertMaterial({ color: new THREE.Color(color) }), hatM = new THREE.MeshLambertMaterial({ color: new THREE.Color(color).multiplyScalar(0.6) });

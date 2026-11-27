@@ -14,6 +14,10 @@ ITEMS = [
     ('Nikon D7100 SLR Camera  Nikkor 50mm 1.8D Lens.zip/NikonD7100.blend', 'camera', 'Y', 0.15, '#1a1a1c', ('D7100', 'Nikkor50mm1.8D')),
     ('camera.blend', 'camera', 'X', 0.15, '#1f2023'),        # your own camera, if the Nikon isn't there; the lens points +X
     ('cryptometer.blend', 'emf', '-X', 0.2, '#c9a24a'),      # the bar windows face +X: turned toward you
+    # your van furniture: the door / cup opening faces +X in your files
+    ('fridge.blend', 'myfridge', 'X', 1.0, '#d9d3c2'),       # 1 m tall mini fridge (replaces the made-up one)
+    ('coffe maker.blend', 'coffeemaker', 'X', 0.38, '#2a2c30'),
+    ('mug 4.0.blend', 'mug', 'Y', 0.13, '#c23a2a'),           # 13 cm across with the handle; the game colours each cup
 ]
 TARGET_TRIS = 3500
 KEEP_COLOURS = {'flash'}   # these keep each of your materials with its own colour (from the Base Color in your file)
@@ -224,7 +228,15 @@ if os.path.exists(HUNTER):
     bpy.ops.wm.open_mainfile(filepath=HUNTER)
     arm = next(o for o in bpy.context.scene.objects if o.type == 'ARMATURE')
     body = next(o for o in bpy.context.scene.objects if o.type == 'MESH' and o.parent == arm)
-    for m in list(body.modifiers): body.modifiers.remove(m)                 # rest pose (the T-pose), no bending
+    # arms down at the sides: posed here, so Blender's skinning bends the shoulders smoothly (no gaps)
+    for side, ang in (('shoulder.l', math.radians(78)), ('shoulder.r', -math.radians(78))):
+        pb = arm.pose.bones.get(side)
+        if pb:
+            h = pb.bone.head_local
+            pb.matrix = Matrix.Translation(h) @ Matrix.Rotation(ang, 4, 'Y') @ Matrix.Translation(-h) @ pb.bone.matrix_local
+            bpy.context.view_layer.update()
+    for m in list(body.modifiers):
+        if m.type != 'ARMATURE': body.modifiers.remove(m)
     md = body.modifiers.new('simplify', 'DECIMATE'); md.ratio = min(1, HUNTER_TRIS/len(body.data.polygons))
     dg = bpy.context.evaluated_depsgraph_get(); me = body.evaluated_get(dg).to_mesh(); me.transform(body.matrix_world)
     zs = [v.co.z for v in me.vertices]; z0 = min(zs); k = HUNTER_HEIGHT/(max(zs) - z0)
@@ -233,7 +245,7 @@ if os.path.exists(HUNTER):
     groups = {g.index: g.name for g in body.vertex_groups}
     vbone = [groups[max(v.groups, key=lambda g: g.weight).group] if v.groups else 'body part 2' for v in me.vertices]
     me.calc_loop_triangles(); nrm = me.corner_normals
-    pivots = {b.name: to_game(arm.matrix_world @ b.head_local) for b in arm.data.bones}
+    pivots = {pb.name: to_game(arm.matrix_world @ pb.head) for pb in arm.pose.bones}   # where each joint is, posed
     parts = {}
     for tri in me.loop_triangles:
         bones = [vbone[me.loops[li].vertex_index] for li in tri.loops]
@@ -250,7 +262,7 @@ if os.path.exists(HUNTER):
     for bone, (name, parent) in NODE.items():
         rel = pivots[bone] - (pivots[next(b for b, (nm, _) in NODE.items() if nm == parent)] if parent else Vector())
         nodes.append({'name': name, 'parent': parent, 'pos': [round(q, 4) for q in G(rel)], 'parts': {m: P for m, (P, _) in parts.get(bone, {}).items()}})
-    out['models']['player'] = {'nodes': nodes, 'anchors': {}, 'size': [round((max(xs) - min(xs))*k, 3), HUNTER_HEIGHT, 0], 'tpose': True}
+    out['models']['player'] = {'nodes': nodes, 'anchors': {}, 'size': [round((max(xs) - min(xs))*k, 3), HUNTER_HEIGHT, 0]}
     print('HUNTER', len(me.loop_triangles), 'tris', {n['name']: sum(len(P['i'])//3 for P in n['parts'].values()) for n in nodes})
 # the desk phone from Blend Swap (Downloads/Phone.zip, CC0): sits on the counter in the van and rings with tips
 PHONE_ZIP = os.path.join(DL, 'Phone.zip')

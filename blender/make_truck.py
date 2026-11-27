@@ -625,7 +625,8 @@ box('map', 1.183, 1.19, -1.35, 0.35, 1.42, 2.02, 'map')
 # your TV, standing on the counter and facing into the van, plus two smaller copies of it as the work monitors
 TV_FILE = os.path.join(os.path.expanduser('~'), 'Downloads', 'tv.blend')
 CRT_FILE = os.path.join(os.path.expanduser('~'), 'Downloads', 'crt tv.blend')   # the CRT from make_crt_tv.py wins if it's there
-if os.path.exists(CRT_FILE): TV_FILE = CRT_FILE
+USE_CRT = False   # True: the CRT from make_crt_tv.py instead of your tv.blend
+if USE_CRT and os.path.exists(CRT_FILE): TV_FILE = CRT_FILE
 TVS = [  # name, width, y position, screen material name (the game shows something different on each)
     ('tv', 0.9, -2.05, 'screen'),
     ('monitor periscope', 0.5, -0.95, 'screen periscope'),
