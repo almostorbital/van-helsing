@@ -3752,7 +3752,7 @@ function updHollow(dt) {
   if (!looking) { hollow.unseen += dt; if (hollow.unseen > 5) { hollow.unseen = 0; hollow.step = Math.max(9, hollow.step - 6); const a = Math.atan2(hollow.x - pl.x, hollow.z - pl.z) + rand(-0.4, 0.4); hollow.x = pl.x + Math.sin(a)*hollow.step; hollow.z = pl.z + Math.cos(a)*hollow.step; tone(48, 0.8, 'sine', 0.04); } }
   else hollow.unseen = 0;
   if (torch.intensity > 0 && f.dot(to) > 0.97 && d < 40) { hollow.lit += dt; if (hollow.lit > 1.4) hollowVanish('You held the light on him. He folded into the dark like he was never there.'); }
-  if (d < 6) { hollowVanish(); shake = 0.5; tone(40, 1.2, 'sawtooth', 0.06); toast('He was RIGHT THERE. And then he wasn\'t. Your ears are ringing.'); P.warm = Math.max(0, P.warm - 25); return; }
+  if (d < 6) { hollowVanish('He was right there. And then he was gone.'); return; }   // no jump scare: he just goes
   if ((hollow.t -= dt) <= 0) hollowVanish();
   fearLevel = Math.max(fearLevel, clamp((35 - d)/25, 0, 0.9));
   if (!hollow.noticed && looking && d < 45) { hollow.noticed = true; toast('Someone is standing out there. Very tall. Very still.'); }
